@@ -1,59 +1,79 @@
 rules_version = '2';
 
-// Assumed Data Model:
-// - Collection stages/{stageId}: ownerId (string <= 128, immutable), name (string 1..80), code (string 1..12 ^[A-Z0-9_-]+$),
-//   order (number 0..1000), category (enum), defaultLocationType (internal|vendor), unit (kg|pieces),
-//   expectedLossPct (number 0..50), isActive (bool), createdAt (string <= 40, immutable), updatedAt (string <= 40).
-// - Collection vendors/{vendorId}: ownerId (string <= 128, immutable), name (string 1..120), specialty (string 1..80),
-//   contactName (string <= 80), phone (string <= 30), location (string <= 120), rateInr (number 0..1000000),
-//   rateUnit (kg|pieces), leadTimeDays (number 0..365), isActive (bool), notes (string <= 500),
-//   createdAt (string <= 40, immutable), updatedAt (string <= 40).
-// - Collection materials/{materialId}: ownerId (string <= 128, immutable), name (string 1..120),
-//   materialType (yarn|grey_fabric|dyed_fabric|trim), color (string <= 60), gsmOrCount (string <= 40),
-//   stockKg (number 0..10000000), reorderLevelKg (number 0..10000000), costPerKgInr (number 0..1000000),
-//   supplierName (string <= 120), notes (string <= 400), createdAt (string <= 40, immutable), updatedAt (string <= 40).
-// - Collection lots/{lotId}: ownerId (string <= 128, immutable), lotCode (string 1..40 ^[A-Za-z0-9_-]+$),
-//   styleName (string 1..120), buyerName (string 1..100), startSource (yarn|fabric), fabricSpec (string <= 120),
-//   color (string <= 60), sizeBreakdown (string <= 200),
-//   targetPieces/cutPieces/completedPieces/rejectedPieces/dispatchablePieces (number 0..10000000),
-//   bundleSize (number 1..1000), loosePieces (number 0..1000000),
-//   plannedMaterialKg/actualMaterialKg/wastageKg (number >= 0), budgetCostInr/actualCostInr/sellingPricePerPieceInr (number >= 0),
-//   currentStageId (string <= 80), currentStageName (string 1..80), currentLocationType (internal|vendor),
-//   currentVendorId (string <= 80), currentVendorName (string <= 120), status (enum), priority (enum),
-//   startDate/dueDate (string <= 20), notes (string <= 600), createdAt (string <= 40, immutable), updatedAt (string <= 40).
-// - Collection movements/{movementId}: ownerId (string <= 128, immutable), lotId (string 1..80, immutable, FK to owned lot),
-//   lotCode (string 1..40, immutable), styleName (string 1..120), stageId (string <= 80), stageName (string 1..80),
-//   locationType (internal|vendor), vendorId (string <= 80), vendorName (string <= 120),
-//   direction (internal_run|outward_vendor|inward_vendor), challanNo (string <= 40), unit (kg|pieces),
-//   qtyProcessed/rejectedQty/wastageQty/ratePerUnitInr/totalCostInr (number >= 0),
-//   looseQty (number 0..1000000), bundleSize (number 1..1000), status (open|completed),
-//   activityDate (string 1..20), expectedReturnDate (string <= 20), notes (string <= 500), createdAt (string <= 40, immutable).
+// Assumed Data Model (SDS garments — Fabric-to-Dispatch Factory RBAC):
+// - /staff_access/{emailKey}: Manager-managed privilege grants keyed by lowercase Google email.
+//   Fields: email (string <= 160, immutable), displayName (string 1..80), unitScope (enum),
+//   canFabric/canCutting/canVendorOps/canQcPacking/canViewCosts/isActive (bool), createdAt/updatedAt (string <= 40).
+// - /vendors/{vendorId}: Specialized vendors (fabric_supplier | stitching_section | embroidery | printing).
+//   Fields: name (1..120), vendorType (enum), contactName (<=80), phone (<=30), location (<=120),
+//   debitRatePerPieceInr (0..100000), isActive (bool), notes (<=400), createdAt/updatedAt (1..40).
+// - /fabric_rolls/{rollId}: Godown fabric entries with unique Fabric Serial No., Accessories 1 & 2, and kg balances.
+//   Fields: fabricSerialNo (1..40 ^[A-Za-z0-9_-]+$), supplierName (1..120), unit (Unit 1..4), fabricType (1..80),
+//   gsm (1..30), color (1..60), receivedKg/issuedKg/remainingKg (0..10000000), rolls (0..100000),
+//   accessory1/accessory2 (<=120), amountInr (0..1000000000), billId (<=60), hasPhoto (bool),
+//   receivedDate (1..20), receivedByEmail (1..160), notes (<=400), createdAt/updatedAt (1..40).
+// - /fabric_photos/{photoId}: Compressed DC/bill JPEG data URLs (<= 450000 chars) attached to fabric_rolls.
+// - /catalog_batches/{catalogId}: Multi-color catalog batches (e.g. 1001-1008) in a single Cutting Unit.
+// - /lots/{lotId}: Individual color Lot Numbers (1001..1008) tracked strictly in pieces from Cutting to Dispatch.
+// - /vendor_jobs/{jobId}: Embroidery/Printing/Stitching dispatches, direct vendor-to-vendor handoffs,
+//   unit receipts, auto-calculated Missing Pieces, and Manager Debit settlement status.
 //
-// Access Matrix:
-// - stages, vendors, materials, lots:
-//     get, list, delete: owner only (resource.data.ownerId == request.auth.uid)
-//     create: authenticated owner (request.resource.data.ownerId == request.auth.uid) + strict schema validation
-//     update: owner only + immutable ['ownerId', 'createdAt'] + strict schema validation
-// - movements:
-//     get, list, delete: owner only (resource.data.ownerId == request.auth.uid)
-//     create: authenticated owner + parent /lots/{lotId} exists and owned by caller + strict schema validation
-//     update: owner only + immutable ['ownerId', 'createdAt', 'lotId', 'lotCode'] + strict schema validation
+// Access Matrix (RBAC — Verified Google Email Required):
+// - Manager (mailsundar57@gmail.com, email_verified == true): Full read/write/delete on all collections.
+// - /staff_access/{emailKey}: get = Manager or self (email.lower() == emailKey); list/create/update/delete = Manager only.
+// - /vendors/{vendorId}: get/list = Manager or canFabric or canVendorOps; create/update/delete = Manager only.
+// - /fabric_rolls/{rollId}: get/list = Manager or canFabric or canCutting; create = Manager or canFabric;
+//   update = Manager or (canCutting updating only issuedKg/remainingKg/updatedAt); delete = Manager only.
+// - /fabric_photos/{photoId}: get/create = Manager or canFabric; list/update/delete = Manager only.
+// - /catalog_batches/{catalogId}: get/list = Manager or canCutting or canVendorOps or canQcPacking;
+//   create = Manager or canCutting; update/delete = Manager only.
+// - /lots/{lotId}: get/list = Manager or canCutting or canVendorOps or canQcPacking; create = Manager or canCutting;
+//   update = Manager or scoped field allowlist for canCutting / canVendorOps / canQcPacking; delete = Manager only.
+// - /vendor_jobs/{jobId}: get/list = Manager or canVendorOps or canQcPacking; create = Manager or canVendorOps;
+//   update = Manager or (canVendorOps updating receipt/transfer fields, cannot set debitStatus == 'settled'); delete = Manager only.
 // - All other paths: deny all.
 
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.get('email_verified', false) == true;
     }
 
-    function isDocOwner() {
-      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    function callerEmail() {
+      return request.auth.token.email.lower();
     }
 
-    function isCreatingOwnDoc() {
+    function isManager() {
+      return isAuthenticated() && callerEmail() == 'mailsundar57@gmail.com';
+    }
+
+    function hasStaffDoc() {
       return isAuthenticated()
-        && ('ownerId' in request.resource.data)
-        && request.resource.data.ownerId == request.auth.uid;
+        && exists(/databases/$(database)/documents/staff_access/$(callerEmail()));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staff_access/$(callerEmail())).data;
+    }
+
+    function hasPrivilege(privKey) {
+      return hasStaffDoc()
+        && staffData().get('isActive', false) == true
+        && staffData().get(privKey, false) == true;
+    }
+
+    function matchesUnitScope(unitVal) {
+      return isManager()
+        || staffData().get('unitScope', 'All Units') == 'All Units'
+        || staffData().get('unitScope', '') == unitVal;
+    }
+
+    function lotMatchesUnitScope(lotId) {
+      return exists(/databases/$(database)/documents/lots/$(lotId))
+        && matchesUnitScope(get(/databases/$(database)/documents/lots/$(lotId)).data.cuttingUnit);
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -68,26 +88,30 @@ service cloud.firestore {
       return val is number && val >= minVal && val <= maxVal;
     }
 
-    function isValidStage(data) {
+    function isValidUnit(val) {
+      return val in ['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4'];
+    }
+
+    function isValidStaffAccess(data) {
       return data.keys().hasAll([
-          'ownerId', 'name', 'code', 'order', 'category',
-          'defaultLocationType', 'unit', 'expectedLossPct',
-          'isActive', 'createdAt', 'updatedAt'
+          'email', 'displayName', 'unitScope', 'canFabric', 'canCutting',
+          'canVendorOps', 'canQcPacking', 'canViewCosts', 'isActive',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'code', 'order', 'category',
-          'defaultLocationType', 'unit', 'expectedLossPct',
-          'isActive', 'createdAt', 'updatedAt'
+          'email', 'displayName', 'unitScope', 'canFabric', 'canCutting',
+          'canVendorOps', 'canQcPacking', 'canViewCosts', 'isActive',
+          'createdAt', 'updatedAt'
         ])
-        && isStringBounds(data.ownerId, 1, 128)
-        && isStringBounds(data.name, 1, 80)
-        && isStringBounds(data.code, 1, 12)
-        && data.code.matches('^[A-Z0-9_-]+$')
-        && isNumberBounds(data.order, 0, 1000)
-        && data.category in ['material', 'fabric_prep', 'production', 'value_add', 'finishing', 'dispatch']
-        && data.defaultLocationType in ['internal', 'vendor']
-        && data.unit in ['kg', 'pieces']
-        && isNumberBounds(data.expectedLossPct, 0, 50)
+        && isStringBounds(data.email, 3, 160)
+        && data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$')
+        && isStringBounds(data.displayName, 1, 80)
+        && data.unitScope in ['All Units', 'Unit 1', 'Unit 2', 'Unit 3', 'Unit 4']
+        && data.canFabric is bool
+        && data.canCutting is bool
+        && data.canVendorOps is bool
+        && data.canQcPacking is bool
+        && data.canViewCosts is bool
         && data.isActive is bool
         && isStringBounds(data.createdAt, 1, 40)
         && isStringBounds(data.updatedAt, 1, 40);
@@ -95,202 +119,371 @@ service cloud.firestore {
 
     function isValidVendor(data) {
       return data.keys().hasAll([
-          'ownerId', 'name', 'specialty', 'contactName', 'phone',
-          'location', 'rateInr', 'rateUnit', 'leadTimeDays',
-          'isActive', 'notes', 'createdAt', 'updatedAt'
+          'name', 'vendorType', 'contactName', 'phone', 'location',
+          'debitRatePerPieceInr', 'isActive', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'specialty', 'contactName', 'phone',
-          'location', 'rateInr', 'rateUnit', 'leadTimeDays',
-          'isActive', 'notes', 'createdAt', 'updatedAt'
+          'name', 'vendorType', 'contactName', 'phone', 'location',
+          'debitRatePerPieceInr', 'isActive', 'notes', 'createdAt', 'updatedAt'
         ])
-        && isStringBounds(data.ownerId, 1, 128)
         && isStringBounds(data.name, 1, 120)
-        && isStringBounds(data.specialty, 1, 80)
+        && data.vendorType in ['fabric_supplier', 'stitching_section', 'embroidery', 'printing']
         && isStringBounds(data.contactName, 0, 80)
         && isStringBounds(data.phone, 0, 30)
         && isStringBounds(data.location, 0, 120)
-        && isNumberBounds(data.rateInr, 0, 1000000)
-        && data.rateUnit in ['kg', 'pieces']
-        && isNumberBounds(data.leadTimeDays, 0, 365)
+        && isNumberBounds(data.debitRatePerPieceInr, 0, 100000)
         && data.isActive is bool
-        && isStringBounds(data.notes, 0, 500)
+        && isStringBounds(data.notes, 0, 400)
         && isStringBounds(data.createdAt, 1, 40)
         && isStringBounds(data.updatedAt, 1, 40);
     }
 
-    function isValidMaterial(data) {
+    function isValidFabricRoll(data) {
       return data.keys().hasAll([
-          'ownerId', 'name', 'materialType', 'color', 'gsmOrCount',
-          'stockKg', 'reorderLevelKg', 'costPerKgInr', 'supplierName',
+          'fabricSerialNo', 'supplierName', 'unit', 'fabricType', 'gsm',
+          'color', 'receivedKg', 'issuedKg', 'remainingKg', 'rolls',
+          'accessory1', 'accessory2', 'amountInr', 'billId', 'hasPhoto',
+          'receivedDate', 'receivedByEmail', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fabricSerialNo', 'supplierName', 'unit', 'fabricType', 'gsm',
+          'color', 'receivedKg', 'issuedKg', 'remainingKg', 'rolls',
+          'accessory1', 'accessory2', 'amountInr', 'billId', 'hasPhoto',
+          'receivedDate', 'receivedByEmail', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounds(data.fabricSerialNo, 1, 40)
+        && data.fabricSerialNo.matches('^[A-Za-z0-9_-]+$')
+        && isStringBounds(data.supplierName, 1, 120)
+        && isValidUnit(data.unit)
+        && isStringBounds(data.fabricType, 1, 80)
+        && isStringBounds(data.gsm, 1, 30)
+        && isStringBounds(data.color, 1, 60)
+        && isNumberBounds(data.receivedKg, 0, 10000000)
+        && isNumberBounds(data.issuedKg, 0, 10000000)
+        && isNumberBounds(data.remainingKg, 0, 10000000)
+        && isNumberBounds(data.rolls, 0, 100000)
+        && isStringBounds(data.accessory1, 0, 120)
+        && isStringBounds(data.accessory2, 0, 120)
+        && isNumberBounds(data.amountInr, 0, 1000000000)
+        && isStringBounds(data.billId, 0, 60)
+        && data.hasPhoto is bool
+        && isStringBounds(data.receivedDate, 1, 20)
+        && isStringBounds(data.receivedByEmail, 1, 160)
+        && isStringBounds(data.notes, 0, 400)
+        && isStringBounds(data.createdAt, 1, 40)
+        && isStringBounds(data.updatedAt, 1, 40);
+    }
+
+    function isValidFabricPhoto(data) {
+      return data.keys().hasAll(['fabricRollId', 'dataUrl', 'uploadedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['fabricRollId', 'dataUrl', 'uploadedByEmail', 'createdAt'])
+        && isStringBounds(data.fabricRollId, 1, 80)
+        && isStringBounds(data.dataUrl, 20, 450000)
+        && data.dataUrl.matches('^data:image/jpeg;base64,.*')
+        && isStringBounds(data.uploadedByEmail, 1, 160)
+        && isStringBounds(data.createdAt, 1, 40);
+    }
+
+    function isValidCatalogBatch(data) {
+      return data.keys().hasAll([
+          'catalogRange', 'startLotNo', 'endLotNo', 'styleName', 'buyerName',
+          'fabricType', 'gsm', 'cuttingUnit', 'packSize', 'colorCount',
+          'totalIssuedKg', 'startDate', 'dueDate', 'createdByEmail',
           'notes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'materialType', 'color', 'gsmOrCount',
-          'stockKg', 'reorderLevelKg', 'costPerKgInr', 'supplierName',
+          'catalogRange', 'startLotNo', 'endLotNo', 'styleName', 'buyerName',
+          'fabricType', 'gsm', 'cuttingUnit', 'packSize', 'colorCount',
+          'totalIssuedKg', 'startDate', 'dueDate', 'createdByEmail',
           'notes', 'createdAt', 'updatedAt'
         ])
-        && isStringBounds(data.ownerId, 1, 128)
-        && isStringBounds(data.name, 1, 120)
-        && data.materialType in ['yarn', 'grey_fabric', 'dyed_fabric', 'trim']
-        && isStringBounds(data.color, 0, 60)
-        && isStringBounds(data.gsmOrCount, 0, 40)
-        && isNumberBounds(data.stockKg, 0, 10000000)
-        && isNumberBounds(data.reorderLevelKg, 0, 10000000)
-        && isNumberBounds(data.costPerKgInr, 0, 1000000)
-        && isStringBounds(data.supplierName, 0, 120)
-        && isStringBounds(data.notes, 0, 400)
+        && isStringBounds(data.catalogRange, 1, 40)
+        && isNumberBounds(data.startLotNo, 1, 10000000)
+        && isNumberBounds(data.endLotNo, 1, 10000000)
+        && data.endLotNo >= data.startLotNo
+        && isStringBounds(data.styleName, 1, 120)
+        && isStringBounds(data.buyerName, 1, 100)
+        && isStringBounds(data.fabricType, 1, 80)
+        && isStringBounds(data.gsm, 1, 30)
+        && isValidUnit(data.cuttingUnit)
+        && isNumberBounds(data.packSize, 1, 1000)
+        && isNumberBounds(data.colorCount, 1, 100)
+        && isNumberBounds(data.totalIssuedKg, 0, 10000000)
+        && isStringBounds(data.startDate, 1, 20)
+        && isStringBounds(data.dueDate, 0, 20)
+        && isStringBounds(data.createdByEmail, 1, 160)
+        && isStringBounds(data.notes, 0, 500)
         && isStringBounds(data.createdAt, 1, 40)
         && isStringBounds(data.updatedAt, 1, 40);
     }
 
     function isValidLot(data) {
       return data.keys().hasAll([
-          'ownerId', 'lotCode', 'styleName', 'buyerName', 'startSource',
-          'fabricSpec', 'color', 'sizeBreakdown', 'targetPieces',
-          'cutPieces', 'completedPieces', 'rejectedPieces',
-          'bundleSize', 'dispatchablePieces', 'loosePieces',
-          'plannedMaterialKg', 'actualMaterialKg', 'wastageKg',
-          'budgetCostInr', 'actualCostInr', 'sellingPricePerPieceInr',
-          'currentStageId', 'currentStageName', 'currentLocationType',
-          'currentVendorId', 'currentVendorName', 'status', 'priority',
-          'startDate', 'dueDate', 'notes', 'createdAt', 'updatedAt'
+          'lotNo', 'lotNumber', 'catalogId', 'catalogRange', 'styleName',
+          'buyerName', 'fabricRollId', 'fabricSerialNo', 'fabricType', 'gsm',
+          'color', 'issuedKg', 'cuttingUnit', 'sizeS', 'sizeM', 'sizeL',
+          'sizeXL', 'sizeXXL', 'cutPieces', 'availablePieces', 'missingPieces',
+          'adasPieces', 'packSize', 'packedBoxes', 'dispatchablePieces',
+          'loosePieces', 'currentStage', 'currentLocation', 'currentVendorId',
+          'currentVendorName', 'activeJobId', 'cuttingDate', 'qcDate',
+          'dispatchDate', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'lotCode', 'styleName', 'buyerName', 'startSource',
-          'fabricSpec', 'color', 'sizeBreakdown', 'targetPieces',
-          'cutPieces', 'completedPieces', 'rejectedPieces',
-          'bundleSize', 'dispatchablePieces', 'loosePieces',
-          'plannedMaterialKg', 'actualMaterialKg', 'wastageKg',
-          'budgetCostInr', 'actualCostInr', 'sellingPricePerPieceInr',
-          'currentStageId', 'currentStageName', 'currentLocationType',
-          'currentVendorId', 'currentVendorName', 'status', 'priority',
-          'startDate', 'dueDate', 'notes', 'createdAt', 'updatedAt'
+          'lotNo', 'lotNumber', 'catalogId', 'catalogRange', 'styleName',
+          'buyerName', 'fabricRollId', 'fabricSerialNo', 'fabricType', 'gsm',
+          'color', 'issuedKg', 'cuttingUnit', 'sizeS', 'sizeM', 'sizeL',
+          'sizeXL', 'sizeXXL', 'cutPieces', 'availablePieces', 'missingPieces',
+          'adasPieces', 'packSize', 'packedBoxes', 'dispatchablePieces',
+          'loosePieces', 'currentStage', 'currentLocation', 'currentVendorId',
+          'currentVendorName', 'activeJobId', 'cuttingDate', 'qcDate',
+          'dispatchDate', 'notes', 'createdAt', 'updatedAt'
         ])
-        && isStringBounds(data.ownerId, 1, 128)
-        && isStringBounds(data.lotCode, 1, 40)
-        && data.lotCode.matches('^[A-Za-z0-9_-]+$')
+        && isStringBounds(data.lotNo, 1, 24)
+        && data.lotNo.matches('^[A-Za-z0-9_-]+$')
+        && isNumberBounds(data.lotNumber, 1, 10000000)
+        && isStringBounds(data.catalogId, 1, 80)
+        && isStringBounds(data.catalogRange, 1, 40)
         && isStringBounds(data.styleName, 1, 120)
         && isStringBounds(data.buyerName, 1, 100)
-        && data.startSource in ['yarn', 'fabric']
-        && isStringBounds(data.fabricSpec, 0, 120)
-        && isStringBounds(data.color, 0, 60)
-        && isStringBounds(data.sizeBreakdown, 0, 200)
-        && isNumberBounds(data.targetPieces, 0, 10000000)
+        && isStringBounds(data.fabricRollId, 1, 80)
+        && isStringBounds(data.fabricSerialNo, 1, 40)
+        && isStringBounds(data.fabricType, 1, 80)
+        && isStringBounds(data.gsm, 1, 30)
+        && isStringBounds(data.color, 1, 60)
+        && isNumberBounds(data.issuedKg, 0, 10000000)
+        && isValidUnit(data.cuttingUnit)
+        && isNumberBounds(data.sizeS, 0, 10000000)
+        && isNumberBounds(data.sizeM, 0, 10000000)
+        && isNumberBounds(data.sizeL, 0, 10000000)
+        && isNumberBounds(data.sizeXL, 0, 10000000)
+        && isNumberBounds(data.sizeXXL, 0, 10000000)
         && isNumberBounds(data.cutPieces, 0, 10000000)
-        && isNumberBounds(data.completedPieces, 0, 10000000)
-        && isNumberBounds(data.rejectedPieces, 0, 10000000)
-        && isNumberBounds(data.bundleSize, 1, 1000)
+        && isNumberBounds(data.availablePieces, 0, 10000000)
+        && isNumberBounds(data.missingPieces, 0, 10000000)
+        && isNumberBounds(data.adasPieces, 0, 10000000)
+        && isNumberBounds(data.packSize, 1, 1000)
+        && isNumberBounds(data.packedBoxes, 0, 10000000)
         && isNumberBounds(data.dispatchablePieces, 0, 10000000)
         && isNumberBounds(data.loosePieces, 0, 1000000)
-        && isNumberBounds(data.plannedMaterialKg, 0, 10000000)
-        && isNumberBounds(data.actualMaterialKg, 0, 10000000)
-        && isNumberBounds(data.wastageKg, 0, 10000000)
-        && isNumberBounds(data.budgetCostInr, 0, 1000000000)
-        && isNumberBounds(data.actualCostInr, 0, 1000000000)
-        && isNumberBounds(data.sellingPricePerPieceInr, 0, 1000000)
-        && isStringBounds(data.currentStageId, 0, 80)
-        && isStringBounds(data.currentStageName, 1, 80)
-        && data.currentLocationType in ['internal', 'vendor']
+        && data.currentStage in ['cutting', 'embroidery', 'printing', 'stitching', 'returned_unit', 'qc', 'packing', 'dispatched']
+        && isStringBounds(data.currentLocation, 1, 120)
         && isStringBounds(data.currentVendorId, 0, 80)
         && isStringBounds(data.currentVendorName, 0, 120)
-        && data.status in ['planned', 'in_progress', 'at_vendor', 'completed', 'dispatched', 'on_hold']
-        && data.priority in ['low', 'normal', 'high', 'urgent']
-        && isStringBounds(data.startDate, 0, 20)
-        && isStringBounds(data.dueDate, 0, 20)
-        && isStringBounds(data.notes, 0, 600)
+        && isStringBounds(data.activeJobId, 0, 80)
+        && isStringBounds(data.cuttingDate, 0, 20)
+        && isStringBounds(data.qcDate, 0, 20)
+        && isStringBounds(data.dispatchDate, 0, 20)
+        && isStringBounds(data.notes, 0, 500)
         && isStringBounds(data.createdAt, 1, 40)
         && isStringBounds(data.updatedAt, 1, 40);
     }
 
-    function isValidMovement(data) {
+    function isValidVendorJob(data) {
       return data.keys().hasAll([
-          'ownerId', 'lotId', 'lotCode', 'styleName', 'stageId',
-          'stageName', 'locationType', 'vendorId', 'vendorName',
-          'direction', 'challanNo', 'unit', 'qtyProcessed',
-          'rejectedQty', 'looseQty', 'bundleSize', 'wastageQty',
-          'ratePerUnitInr', 'totalCostInr', 'status', 'activityDate',
-          'expectedReturnDate', 'notes', 'createdAt'
+          'lotId', 'lotNo', 'catalogRange', 'color', 'styleName',
+          'processType', 'vendorId', 'vendorName', 'sequence', 'givenPieces',
+          'dateGiven', 'expectedReturnDate', 'expectedReturnUnit',
+          'receivedPieces', 'dateReceived', 'returnedUnit', 'missingPieces',
+          'transferredToVendorName', 'transferredToProcess', 'status',
+          'debitStatus', 'debitAmountInr', 'debitSettledDate', 'notes',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'lotId', 'lotCode', 'styleName', 'stageId',
-          'stageName', 'locationType', 'vendorId', 'vendorName',
-          'direction', 'challanNo', 'unit', 'qtyProcessed',
-          'rejectedQty', 'looseQty', 'bundleSize', 'wastageQty',
-          'ratePerUnitInr', 'totalCostInr', 'status', 'activityDate',
-          'expectedReturnDate', 'notes', 'createdAt'
+          'lotId', 'lotNo', 'catalogRange', 'color', 'styleName',
+          'processType', 'vendorId', 'vendorName', 'sequence', 'givenPieces',
+          'dateGiven', 'expectedReturnDate', 'expectedReturnUnit',
+          'receivedPieces', 'dateReceived', 'returnedUnit', 'missingPieces',
+          'transferredToVendorName', 'transferredToProcess', 'status',
+          'debitStatus', 'debitAmountInr', 'debitSettledDate', 'notes',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ])
-        && isStringBounds(data.ownerId, 1, 128)
         && isStringBounds(data.lotId, 1, 80)
-        && isStringBounds(data.lotCode, 1, 40)
+        && isStringBounds(data.lotNo, 1, 24)
+        && isStringBounds(data.catalogRange, 1, 40)
+        && isStringBounds(data.color, 1, 60)
         && isStringBounds(data.styleName, 1, 120)
-        && isStringBounds(data.stageId, 0, 80)
-        && isStringBounds(data.stageName, 1, 80)
-        && data.locationType in ['internal', 'vendor']
-        && isStringBounds(data.vendorId, 0, 80)
-        && isStringBounds(data.vendorName, 0, 120)
-        && data.direction in ['internal_run', 'outward_vendor', 'inward_vendor']
-        && isStringBounds(data.challanNo, 0, 40)
-        && data.unit in ['kg', 'pieces']
-        && isNumberBounds(data.qtyProcessed, 0, 10000000)
-        && isNumberBounds(data.rejectedQty, 0, 10000000)
-        && isNumberBounds(data.looseQty, 0, 1000000)
-        && isNumberBounds(data.bundleSize, 1, 1000)
-        && isNumberBounds(data.wastageQty, 0, 10000000)
-        && isNumberBounds(data.ratePerUnitInr, 0, 1000000)
-        && isNumberBounds(data.totalCostInr, 0, 1000000000)
-        && data.status in ['open', 'completed']
-        && isStringBounds(data.activityDate, 1, 20)
+        && data.processType in ['embroidery', 'printing', 'stitching']
+        && isStringBounds(data.vendorId, 1, 80)
+        && isStringBounds(data.vendorName, 1, 120)
+        && isNumberBounds(data.sequence, 1, 50)
+        && isNumberBounds(data.givenPieces, 0, 10000000)
+        && isStringBounds(data.dateGiven, 1, 20)
         && isStringBounds(data.expectedReturnDate, 0, 20)
-        && isStringBounds(data.notes, 0, 500)
-        && isStringBounds(data.createdAt, 1, 40);
+        && isStringBounds(data.expectedReturnUnit, 0, 20)
+        && isNumberBounds(data.receivedPieces, 0, 10000000)
+        && isStringBounds(data.dateReceived, 0, 20)
+        && isStringBounds(data.returnedUnit, 0, 20)
+        && isNumberBounds(data.missingPieces, 0, 10000000)
+        && isStringBounds(data.transferredToVendorName, 0, 120)
+        && isStringBounds(data.transferredToProcess, 0, 30)
+        && data.status in ['at_vendor', 'transferred', 'received']
+        && data.debitStatus in ['none', 'pending', 'settled']
+        && isNumberBounds(data.debitAmountInr, 0, 1000000000)
+        && isStringBounds(data.debitSettledDate, 0, 20)
+        && isStringBounds(data.notes, 0, 400)
+        && isStringBounds(data.createdByEmail, 1, 160)
+        && isStringBounds(data.createdAt, 1, 40)
+        && isStringBounds(data.updatedAt, 1, 40);
     }
 
-    function ownsParentLot(lotId) {
-      return exists(/databases/$(database)/documents/lots/$(lotId))
-        && get(/databases/$(database)/documents/lots/$(lotId)).data.ownerId == request.auth.uid;
-    }
-
-    match /stages/{stageId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isCreatingOwnDoc() && isValidStage(request.resource.data);
-      allow update: if isDocOwner()
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
-        && isValidStage(request.resource.data);
+    match /staff_access/{emailKey} {
+      allow get: if isManager() || (isAuthenticated() && callerEmail() == emailKey);
+      allow list, delete: if isManager();
+      allow create: if isManager()
+        && isValidStaffAccess(request.resource.data)
+        && request.resource.data.email == emailKey;
+      allow update: if isManager()
+        && areImmutableFieldsUnchanged(['email', 'createdAt'])
+        && isValidStaffAccess(request.resource.data);
     }
 
     match /vendors/{vendorId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isCreatingOwnDoc() && isValidVendor(request.resource.data);
-      allow update: if isDocOwner()
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+      allow get, list: if isManager() || hasPrivilege('canFabric') || hasPrivilege('canVendorOps');
+      allow create: if isManager() && isValidVendor(request.resource.data);
+      allow update: if isManager()
+        && areImmutableFieldsUnchanged(['createdAt'])
         && isValidVendor(request.resource.data);
+      allow delete: if isManager();
     }
 
-    match /materials/{materialId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isCreatingOwnDoc() && isValidMaterial(request.resource.data);
-      allow update: if isDocOwner()
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
-        && isValidMaterial(request.resource.data);
+    match /fabric_rolls/{rollId} {
+      allow get, list: if isManager() || hasPrivilege('canFabric') || hasPrivilege('canCutting');
+      allow create: if isValidFabricRoll(request.resource.data)
+        && request.resource.data.receivedByEmail == callerEmail()
+        && (
+          isManager()
+          || (
+            hasPrivilege('canFabric')
+            && matchesUnitScope(request.resource.data.unit)
+            && request.resource.data.issuedKg == 0
+            && request.resource.data.remainingKg == request.resource.data.receivedKg
+          )
+        );
+      allow update: if isValidFabricRoll(request.resource.data)
+        && (
+          (isManager() && areImmutableFieldsUnchanged(['fabricSerialNo', 'receivedByEmail', 'createdAt']))
+          || (
+            hasPrivilege('canCutting')
+            && matchesUnitScope(resource.data.unit)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['issuedKg', 'remainingKg', 'updatedAt'])
+            && request.resource.data.issuedKg >= resource.data.issuedKg
+            && request.resource.data.issuedKg <= resource.data.receivedKg
+            && request.resource.data.remainingKg <= resource.data.remainingKg
+            && request.resource.data.remainingKg >= (resource.data.receivedKg - request.resource.data.issuedKg) - 0.02
+            && request.resource.data.remainingKg <= (resource.data.receivedKg - request.resource.data.issuedKg) + 0.02
+          )
+        );
+      allow delete: if isManager();
+    }
+
+    match /fabric_photos/{photoId} {
+      allow get: if isManager() || hasPrivilege('canFabric');
+      allow list, delete: if isManager();
+      allow create: if isValidFabricPhoto(request.resource.data)
+        && (isManager() || hasPrivilege('canFabric'))
+        && request.resource.data.uploadedByEmail == callerEmail()
+        && request.resource.data.fabricRollId == photoId
+        && exists(/databases/$(database)/documents/fabric_rolls/$(photoId));
+      allow update: if isManager()
+        && areImmutableFieldsUnchanged(['fabricRollId', 'uploadedByEmail', 'createdAt'])
+        && isValidFabricPhoto(request.resource.data);
+    }
+
+    match /catalog_batches/{catalogId} {
+      allow get, list: if isManager() || hasPrivilege('canCutting') || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking');
+      allow create: if isValidCatalogBatch(request.resource.data)
+        && request.resource.data.createdByEmail == callerEmail()
+        && (isManager() || (hasPrivilege('canCutting') && matchesUnitScope(request.resource.data.cuttingUnit)));
+      allow update: if isManager()
+        && areImmutableFieldsUnchanged(['catalogRange', 'createdByEmail', 'createdAt'])
+        && isValidCatalogBatch(request.resource.data);
+      allow delete: if isManager();
     }
 
     match /lots/{lotId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isCreatingOwnDoc() && isValidLot(request.resource.data);
-      allow update: if isDocOwner()
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
-        && isValidLot(request.resource.data);
+      allow get, list: if isManager() || hasPrivilege('canCutting') || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking');
+      allow create: if isValidLot(request.resource.data)
+        && (
+          isManager()
+          || (
+            hasPrivilege('canCutting')
+            && matchesUnitScope(request.resource.data.cuttingUnit)
+            && request.resource.data.currentStage == 'cutting'
+            && request.resource.data.missingPieces == 0
+            && request.resource.data.adasPieces == 0
+            && request.resource.data.packedBoxes == 0
+            && request.resource.data.dispatchablePieces == 0
+            && request.resource.data.loosePieces == 0
+            && request.resource.data.activeJobId == ''
+            && request.resource.data.currentVendorId == ''
+            && request.resource.data.cutPieces == (
+              request.resource.data.sizeS
+              + request.resource.data.sizeM
+              + request.resource.data.sizeL
+              + request.resource.data.sizeXL
+              + request.resource.data.sizeXXL
+            )
+            && request.resource.data.availablePieces == request.resource.data.cutPieces
+          )
+        );
+      allow update: if isValidLot(request.resource.data)
+        && (
+          (isManager() && areImmutableFieldsUnchanged(['lotNo', 'lotNumber', 'catalogId', 'createdAt']))
+          || (
+            hasPrivilege('canCutting')
+            && matchesUnitScope(resource.data.cuttingUnit)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sizeS', 'sizeM', 'sizeL', 'sizeXL', 'sizeXXL', 'cutPieces', 'availablePieces', 'updatedAt'])
+          )
+          || (
+            hasPrivilege('canVendorOps')
+            && matchesUnitScope(resource.data.cuttingUnit)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStage', 'currentLocation', 'currentVendorId', 'currentVendorName', 'activeJobId', 'availablePieces', 'missingPieces', 'updatedAt'])
+            && request.resource.data.currentStage in ['embroidery', 'printing', 'stitching', 'returned_unit']
+          )
+          || (
+            hasPrivilege('canQcPacking')
+            && matchesUnitScope(resource.data.cuttingUnit)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adasPieces', 'availablePieces', 'packSize', 'packedBoxes', 'dispatchablePieces', 'loosePieces', 'currentStage', 'currentLocation', 'qcDate', 'dispatchDate', 'notes', 'updatedAt'])
+            && request.resource.data.currentStage in ['qc', 'packing', 'dispatched']
+          )
+        );
+      allow delete: if isManager();
     }
 
-    match /movements/{movementId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isCreatingOwnDoc()
-        && isValidMovement(request.resource.data)
-        && ownsParentLot(request.resource.data.lotId);
-      allow update: if isDocOwner()
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt', 'lotId', 'lotCode'])
-        && isValidMovement(request.resource.data);
+    match /vendor_jobs/{jobId} {
+      allow get, list: if isManager() || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking');
+      allow create: if isValidVendorJob(request.resource.data)
+        && request.resource.data.createdByEmail == callerEmail()
+        && (
+          isManager()
+          || (
+            hasPrivilege('canVendorOps')
+            && lotMatchesUnitScope(request.resource.data.lotId)
+            && request.resource.data.status == 'at_vendor'
+            && request.resource.data.debitStatus == 'none'
+            && request.resource.data.debitAmountInr == 0
+            && request.resource.data.debitSettledDate == ''
+            && request.resource.data.receivedPieces == 0
+            && request.resource.data.missingPieces == 0
+          )
+        );
+      allow update: if isValidVendorJob(request.resource.data)
+        && (
+          (isManager() && areImmutableFieldsUnchanged(['lotId', 'lotNo', 'createdByEmail', 'createdAt']))
+          || (
+            hasPrivilege('canVendorOps')
+            && lotMatchesUnitScope(resource.data.lotId)
+            && resource.data.status == 'at_vendor'
+            && resource.data.debitStatus != 'settled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'receivedPieces', 'dateReceived', 'returnedUnit', 'missingPieces',
+              'transferredToVendorName', 'transferredToProcess', 'status',
+              'debitStatus', 'debitAmountInr', 'notes', 'updatedAt'
+            ])
+            && request.resource.data.debitStatus != 'settled'
+          )
+        );
+      allow delete: if isManager();
     }
 
     match /{document=**} {
