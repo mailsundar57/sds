@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyDkt3xurbxhKyO7nRfA8T2lJwptOjjEBUE",
+  "appId": "1:649063427031:web:bd97abdcdaabaf9a047992",
+  "authDomain": "trans-trainer-r5gvv.firebaseapp.com",
+  "messagingSenderId": "649063427031",
+  "projectId": "trans-trainer-r5gvv",
+  "projectNumber": "649063427031",
+  "storageBucket": "trans-trainer-r5gvv.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "knitflow-db"
+}

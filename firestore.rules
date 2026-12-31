@@ -1,0 +1,287 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection stages/{stageId}: ownerId (string <= 128, immutable), name (string 1..80), code (string 1..12 ^[A-Z0-9_-]+$),
+//   order (number 0..1000), category (enum), defaultLocationType (internal|vendor), unit (kg|pieces),
+//   expectedLossPct (number 0..50), isActive (bool), createdAt (string <= 40, immutable), updatedAt (string <= 40).
+// - Collection vendors/{vendorId}: ownerId (string <= 128, immutable), name (string 1..120), specialty (string 1..80),
+//   contactName (string <= 80), phone (string <= 30), location (string <= 120), rateInr (number 0..1000000),
+//   rateUnit (kg|pieces), leadTimeDays (number 0..365), isActive (bool), notes (string <= 500),
+//   createdAt (string <= 40, immutable), updatedAt (string <= 40).
+// - Collection materials/{materialId}: ownerId (string <= 128, immutable), name (string 1..120),
+//   materialType (yarn|grey_fabric|dyed_fabric|trim), color (string <= 60), gsmOrCount (string <= 40),
+//   stockKg (number 0..10000000), reorderLevelKg (number 0..10000000), costPerKgInr (number 0..1000000),
+//   supplierName (string <= 120), notes (string <= 400), createdAt (string <= 40, immutable), updatedAt (string <= 40).
+// - Collection lots/{lotId}: ownerId (string <= 128, immutable), lotCode (string 1..40 ^[A-Za-z0-9_-]+$),
+//   styleName (string 1..120), buyerName (string 1..100), startSource (yarn|fabric), fabricSpec (string <= 120),
+//   color (string <= 60), sizeBreakdown (string <= 200), targetPieces/completedPieces/rejectedPieces (number >= 0),
+//   plannedMaterialKg/actualMaterialKg/wastageKg (number >= 0), budgetCostInr/actualCostInr/sellingPricePerPieceInr (number >= 0),
+//   currentStageId (string <= 80), currentStageName (string 1..80), currentLocationType (internal|vendor),
+//   currentVendorId (string <= 80), currentVendorName (string <= 120), status (enum), priority (enum),
+//   startDate/dueDate (string <= 20), notes (string <= 600), createdAt (string <= 40, immutable), updatedAt (string <= 40).
+// - Collection movements/{movementId}: ownerId (string <= 128, immutable), lotId (string 1..80, immutable, FK to owned lot),
+//   lotCode (string 1..40, immutable), styleName (string 1..120), stageId (string <= 80), stageName (string 1..80),
+//   locationType (internal|vendor), vendorId (string <= 80), vendorName (string <= 120),
+//   direction (internal_run|outward_vendor|inward_vendor), challanNo (string <= 40), unit (kg|pieces),
+//   qtyProcessed/rejectedQty/wastageQty/ratePerUnitInr/totalCostInr (number >= 0), status (open|completed),
+//   activityDate (string 1..20), expectedReturnDate (string <= 20), notes (string <= 500), createdAt (string <= 40, immutable).
+//
+// Access Matrix:
+// - stages, vendors, materials, lots:
+//     get, list, delete: owner only (resource.data.ownerId == request.auth.uid)
+//     create: authenticated owner (request.resource.data.ownerId == request.auth.uid) + strict schema validation
+//     update: owner only + immutable ['ownerId', 'createdAt'] + strict schema validation
+// - movements:
+//     get, list, delete: owner only (resource.data.ownerId == request.auth.uid)
+//     create: authenticated owner + parent /lots/{lotId} exists and owned by caller + strict schema validation
+//     update: owner only + immutable ['ownerId', 'createdAt', 'lotId', 'lotCode'] + strict schema validation
+// - All other paths: deny all.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isCreatingOwnDoc() {
+      return isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringBounds(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNumberBounds(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidStage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'code', 'order', 'category',
+          'defaultLocationType', 'unit', 'expectedLossPct',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'code', 'order', 'category',
+          'defaultLocationType', 'unit', 'expectedLossPct',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounds(data.ownerId, 1, 128)
+        && isStringBounds(data.name, 1, 80)
+        && isStringBounds(data.code, 1, 12)
+        && data.code.matches('^[A-Z0-9_-]+$')
+        && isNumberBounds(data.order, 0, 1000)
+        && data.category in ['material', 'fabric_prep', 'production', 'value_add', 'finishing', 'dispatch']
+        && data.defaultLocationType in ['internal', 'vendor']
+        && data.unit in ['kg', 'pieces']
+        && isNumberBounds(data.expectedLossPct, 0, 50)
+        && data.isActive is bool
+        && isStringBounds(data.createdAt, 1, 40)
+        && isStringBounds(data.updatedAt, 1, 40);
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'specialty', 'contactName', 'phone',
+          'location', 'rateInr', 'rateUnit', 'leadTimeDays',
+          'isActive', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'specialty', 'contactName', 'phone',
+          'location', 'rateInr', 'rateUnit', 'leadTimeDays',
+          'isActive', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounds(data.ownerId, 1, 128)
+        && isStringBounds(data.name, 1, 120)
+        && isStringBounds(data.specialty, 1, 80)
+        && isStringBounds(data.contactName, 0, 80)
+        && isStringBounds(data.phone, 0, 30)
+        && isStringBounds(data.location, 0, 120)
+        && isNumberBounds(data.rateInr, 0, 1000000)
+        && data.rateUnit in ['kg', 'pieces']
+        && isNumberBounds(data.leadTimeDays, 0, 365)
+        && data.isActive is bool
+        && isStringBounds(data.notes, 0, 500)
+        && isStringBounds(data.createdAt, 1, 40)
+        && isStringBounds(data.updatedAt, 1, 40);
+    }
+
+    function isValidMaterial(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'materialType', 'color', 'gsmOrCount',
+          'stockKg', 'reorderLevelKg', 'costPerKgInr', 'supplierName',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'materialType', 'color', 'gsmOrCount',
+          'stockKg', 'reorderLevelKg', 'costPerKgInr', 'supplierName',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounds(data.ownerId, 1, 128)
+        && isStringBounds(data.name, 1, 120)
+        && data.materialType in ['yarn', 'grey_fabric', 'dyed_fabric', 'trim']
+        && isStringBounds(data.color, 0, 60)
+        && isStringBounds(data.gsmOrCount, 0, 40)
+        && isNumberBounds(data.stockKg, 0, 10000000)
+        && isNumberBounds(data.reorderLevelKg, 0, 10000000)
+        && isNumberBounds(data.costPerKgInr, 0, 1000000)
+        && isStringBounds(data.supplierName, 0, 120)
+        && isStringBounds(data.notes, 0, 400)
+        && isStringBounds(data.createdAt, 1, 40)
+        && isStringBounds(data.updatedAt, 1, 40);
+    }
+
+    function isValidLot(data) {
+      return data.keys().hasAll([
+          'ownerId', 'lotCode', 'styleName', 'buyerName', 'startSource',
+          'fabricSpec', 'color', 'sizeBreakdown', 'targetPieces',
+          'completedPieces', 'rejectedPieces', 'plannedMaterialKg',
+          'actualMaterialKg', 'wastageKg', 'budgetCostInr', 'actualCostInr',
+          'sellingPricePerPieceInr', 'currentStageId', 'currentStageName',
+          'currentLocationType', 'currentVendorId', 'currentVendorName',
+          'status', 'priority', 'startDate', 'dueDate', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'lotCode', 'styleName', 'buyerName', 'startSource',
+          'fabricSpec', 'color', 'sizeBreakdown', 'targetPieces',
+          'completedPieces', 'rejectedPieces', 'plannedMaterialKg',
+          'actualMaterialKg', 'wastageKg', 'budgetCostInr', 'actualCostInr',
+          'sellingPricePerPieceInr', 'currentStageId', 'currentStageName',
+          'currentLocationType', 'currentVendorId', 'currentVendorName',
+          'status', 'priority', 'startDate', 'dueDate', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && isStringBounds(data.ownerId, 1, 128)
+        && isStringBounds(data.lotCode, 1, 40)
+        && data.lotCode.matches('^[A-Za-z0-9_-]+$')
+        && isStringBounds(data.styleName, 1, 120)
+        && isStringBounds(data.buyerName, 1, 100)
+        && data.startSource in ['yarn', 'fabric']
+        && isStringBounds(data.fabricSpec, 0, 120)
+        && isStringBounds(data.color, 0, 60)
+        && isStringBounds(data.sizeBreakdown, 0, 200)
+        && isNumberBounds(data.targetPieces, 0, 10000000)
+        && isNumberBounds(data.completedPieces, 0, 10000000)
+        && isNumberBounds(data.rejectedPieces, 0, 10000000)
+        && isNumberBounds(data.plannedMaterialKg, 0, 10000000)
+        && isNumberBounds(data.actualMaterialKg, 0, 10000000)
+        && isNumberBounds(data.wastageKg, 0, 10000000)
+        && isNumberBounds(data.budgetCostInr, 0, 1000000000)
+        && isNumberBounds(data.actualCostInr, 0, 1000000000)
+        && isNumberBounds(data.sellingPricePerPieceInr, 0, 1000000)
+        && isStringBounds(data.currentStageId, 0, 80)
+        && isStringBounds(data.currentStageName, 1, 80)
+        && data.currentLocationType in ['internal', 'vendor']
+        && isStringBounds(data.currentVendorId, 0, 80)
+        && isStringBounds(data.currentVendorName, 0, 120)
+        && data.status in ['planned', 'in_progress', 'at_vendor', 'completed', 'dispatched', 'on_hold']
+        && data.priority in ['low', 'normal', 'high', 'urgent']
+        && isStringBounds(data.startDate, 0, 20)
+        && isStringBounds(data.dueDate, 0, 20)
+        && isStringBounds(data.notes, 0, 600)
+        && isStringBounds(data.createdAt, 1, 40)
+        && isStringBounds(data.updatedAt, 1, 40);
+    }
+
+    function isValidMovement(data) {
+      return data.keys().hasAll([
+          'ownerId', 'lotId', 'lotCode', 'styleName', 'stageId',
+          'stageName', 'locationType', 'vendorId', 'vendorName',
+          'direction', 'challanNo', 'unit', 'qtyProcessed',
+          'rejectedQty', 'wastageQty', 'ratePerUnitInr', 'totalCostInr',
+          'status', 'activityDate', 'expectedReturnDate', 'notes',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'lotId', 'lotCode', 'styleName', 'stageId',
+          'stageName', 'locationType', 'vendorId', 'vendorName',
+          'direction', 'challanNo', 'unit', 'qtyProcessed',
+          'rejectedQty', 'wastageQty', 'ratePerUnitInr', 'totalCostInr',
+          'status', 'activityDate', 'expectedReturnDate', 'notes',
+          'createdAt'
+        ])
+        && isStringBounds(data.ownerId, 1, 128)
+        && isStringBounds(data.lotId, 1, 80)
+        && isStringBounds(data.lotCode, 1, 40)
+        && isStringBounds(data.styleName, 1, 120)
+        && isStringBounds(data.stageId, 0, 80)
+        && isStringBounds(data.stageName, 1, 80)
+        && data.locationType in ['internal', 'vendor']
+        && isStringBounds(data.vendorId, 0, 80)
+        && isStringBounds(data.vendorName, 0, 120)
+        && data.direction in ['internal_run', 'outward_vendor', 'inward_vendor']
+        && isStringBounds(data.challanNo, 0, 40)
+        && data.unit in ['kg', 'pieces']
+        && isNumberBounds(data.qtyProcessed, 0, 10000000)
+        && isNumberBounds(data.rejectedQty, 0, 10000000)
+        && isNumberBounds(data.wastageQty, 0, 10000000)
+        && isNumberBounds(data.ratePerUnitInr, 0, 1000000)
+        && isNumberBounds(data.totalCostInr, 0, 1000000000)
+        && data.status in ['open', 'completed']
+        && isStringBounds(data.activityDate, 1, 20)
+        && isStringBounds(data.expectedReturnDate, 0, 20)
+        && isStringBounds(data.notes, 0, 500)
+        && isStringBounds(data.createdAt, 1, 40);
+    }
+
+    function ownsParentLot(lotId) {
+      return exists(/databases/$(database)/documents/lots/$(lotId))
+        && get(/databases/$(database)/documents/lots/$(lotId)).data.ownerId == request.auth.uid;
+    }
+
+    match /stages/{stageId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidStage(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidStage(request.resource.data);
+    }
+
+    match /vendors/{vendorId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidVendor(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidVendor(request.resource.data);
+    }
+
+    match /materials/{materialId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidMaterial(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidMaterial(request.resource.data);
+    }
+
+    match /lots/{lotId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidLot(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidLot(request.resource.data);
+    }
+
+    match /movements/{movementId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc()
+        && isValidMovement(request.resource.data)
+        && ownsParentLot(request.resource.data.lotId);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt', 'lotId', 'lotCode'])
+        && isValidMovement(request.resource.data);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

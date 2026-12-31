@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "trans-trainer-r5gvv",
+    "production": "trans-trainer-r5gvv"
+  }
+}

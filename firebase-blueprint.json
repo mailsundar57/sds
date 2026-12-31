@@ -1,0 +1,458 @@
+{
+  "entities": {
+    "WorkflowStage": {
+      "title": "Workflow Stage",
+      "description": "Configurable production stage in the T-shirt manufacturing pipeline (internal or external vendor).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the factory manager owning this record.",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Stage display name (e.g., Yarn Store, Knitting, Dyeing, Cutting, Stitching, Packing).",
+          "maxLength": 80
+        },
+        "code": {
+          "type": "string",
+          "description": "Short uppercase stage code (e.g., YRN, KNT, DYE, CUT, STH).",
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9_-]+$"
+        },
+        "order": {
+          "type": "number",
+          "description": "Sequence index in the pipeline."
+        },
+        "category": {
+          "type": "string",
+          "description": "Stage grouping category.",
+          "enum": ["material", "fabric_prep", "production", "value_add", "finishing", "dispatch"]
+        },
+        "defaultLocationType": {
+          "type": "string",
+          "description": "Whether this stage is usually done in-house or at an outside vendor.",
+          "enum": ["internal", "vendor"]
+        },
+        "unit": {
+          "type": "string",
+          "description": "Primary tracking unit at this stage.",
+          "enum": ["kg", "pieces"]
+        },
+        "expectedLossPct": {
+          "type": "number",
+          "description": "Expected normal process loss percentage (0 to 50)."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the stage is active for new lots."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when created.",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when last updated.",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "name", "code", "order", "category", "defaultLocationType", "unit", "expectedLossPct", "isActive", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Outside Vendor",
+      "description": "External job-work vendor or supplier (knitting mill, dyeing house, printer, embroidery, stitching unit, washing).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Vendor company or unit name.",
+          "maxLength": 120
+        },
+        "specialty": {
+          "type": "string",
+          "description": "Primary job-work process handled by this vendor.",
+          "maxLength": 80
+        },
+        "contactName": {
+          "type": "string",
+          "description": "Primary contact person name.",
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number for one-tap mobile calls.",
+          "maxLength": 30
+        },
+        "location": {
+          "type": "string",
+          "description": "Area or industrial cluster (e.g., Tiruppur SIDCO, Peenya).",
+          "maxLength": 120
+        },
+        "rateInr": {
+          "type": "number",
+          "description": "Standard job-work rate in INR."
+        },
+        "rateUnit": {
+          "type": "string",
+          "description": "Unit for the standard rate.",
+          "enum": ["kg", "pieces"]
+        },
+        "leadTimeDays": {
+          "type": "number",
+          "description": "Expected turnaround time in days."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether vendor is active."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Quality, payment terms, or operational notes.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "name", "specialty", "rateInr", "rateUnit", "leadTimeDays", "isActive", "createdAt", "updatedAt"]
+    },
+    "MaterialItem": {
+      "title": "Yarn or Fabric Inventory Item",
+      "description": "Stock item for raw yarn or knitted fabric tracked in kg and INR/kg.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Material name (e.g., 30s Combed Cotton Yarn, 180 GSM Single Jersey).",
+          "maxLength": 120
+        },
+        "materialType": {
+          "type": "string",
+          "enum": ["yarn", "grey_fabric", "dyed_fabric", "trim"]
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "gsmOrCount": {
+          "type": "string",
+          "description": "Yarn count (30s, 24s) or fabric GSM (180 GSM, 220 GSM).",
+          "maxLength": 40
+        },
+        "stockKg": {
+          "type": "number",
+          "description": "Current available stock in kg."
+        },
+        "reorderLevelKg": {
+          "type": "number",
+          "description": "Low-stock alert threshold in kg."
+        },
+        "costPerKgInr": {
+          "type": "number",
+          "description": "Average landed cost per kg in INR."
+        },
+        "supplierName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "name", "materialType", "stockKg", "reorderLevelKg", "costPerKgInr", "createdAt", "updatedAt"]
+    },
+    "ProductionLot": {
+      "title": "Production Lot / Order",
+      "description": "A T-shirt production batch starting from either Yarn or Fabric and moving across configurable internal and vendor stages.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lotCode": {
+          "type": "string",
+          "description": "Unique lot/PO code (e.g., LOT-2601).",
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "styleName": {
+          "type": "string",
+          "description": "T-shirt style description (e.g., 180 GSM Crew Neck Bio-Wash).",
+          "maxLength": 120
+        },
+        "buyerName": {
+          "type": "string",
+          "description": "Buyer, brand, or wholesale client.",
+          "maxLength": 100
+        },
+        "startSource": {
+          "type": "string",
+          "description": "Whether production started from raw yarn or ready fabric.",
+          "enum": ["yarn", "fabric"]
+        },
+        "fabricSpec": {
+          "type": "string",
+          "description": "GSM, knit type, and composition (e.g., 100% Cotton 180 GSM S/J).",
+          "maxLength": 120
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "sizeBreakdown": {
+          "type": "string",
+          "description": "Size ratio or quantities (e.g., S:100, M:200, L:200, XL:100).",
+          "maxLength": 200
+        },
+        "targetPieces": {
+          "type": "number",
+          "description": "Ordered target quantity in pieces."
+        },
+        "completedPieces": {
+          "type": "number",
+          "description": "Completed / packed good pieces."
+        },
+        "rejectedPieces": {
+          "type": "number",
+          "description": "Cumulative rejected or damaged pieces."
+        },
+        "plannedMaterialKg": {
+          "type": "number",
+          "description": "Planned yarn or fabric weight in kg."
+        },
+        "actualMaterialKg": {
+          "type": "number",
+          "description": "Actual yarn or fabric consumed in kg."
+        },
+        "wastageKg": {
+          "type": "number",
+          "description": "Recorded fabric/yarn process loss in kg."
+        },
+        "budgetCostInr": {
+          "type": "number",
+          "description": "Planned production budget in INR."
+        },
+        "actualCostInr": {
+          "type": "number",
+          "description": "Cumulative material and job-work cost spent in INR."
+        },
+        "sellingPricePerPieceInr": {
+          "type": "number",
+          "description": "Expected selling price per piece in INR."
+        },
+        "currentStageId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "currentStageName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "currentLocationType": {
+          "type": "string",
+          "enum": ["internal", "vendor"]
+        },
+        "currentVendorId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "currentVendorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["planned", "in_progress", "at_vendor", "completed", "dispatched", "on_hold"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "normal", "high", "urgent"]
+        },
+        "startDate": {
+          "type": "string",
+          "description": "YYYY-MM-DD start date.",
+          "maxLength": 20
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "YYYY-MM-DD target delivery date.",
+          "maxLength": 20
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId", "lotCode", "styleName", "buyerName", "startSource",
+        "targetPieces", "completedPieces", "rejectedPieces",
+        "plannedMaterialKg", "actualMaterialKg", "wastageKg",
+        "budgetCostInr", "actualCostInr", "sellingPricePerPieceInr",
+        "currentStageName", "currentLocationType", "status", "priority",
+        "startDate", "dueDate", "createdAt", "updatedAt"
+      ]
+    },
+    "MovementRecord": {
+      "title": "Floor & Vendor Movement / Challan",
+      "description": "Auditable movement or job-work challan tracking kg, pieces, rejection/wastage, and INR cost across internal departments and outside vendors.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lotCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "styleName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "stageId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "stageName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "locationType": {
+          "type": "string",
+          "enum": ["internal", "vendor"]
+        },
+        "vendorId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "vendorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "direction": {
+          "type": "string",
+          "description": "Internal floor operation, outward dispatch to vendor, or inward receipt from vendor.",
+          "enum": ["internal_run", "outward_vendor", "inward_vendor"]
+        },
+        "challanNo": {
+          "type": "string",
+          "description": "Delivery challan / job-work slip reference.",
+          "maxLength": 40
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["kg", "pieces"]
+        },
+        "qtyProcessed": {
+          "type": "number",
+          "description": "Good quantity sent, produced, or received in the selected unit."
+        },
+        "rejectedQty": {
+          "type": "number",
+          "description": "Defective or rejected quantity in the selected unit."
+        },
+        "wastageQty": {
+          "type": "number",
+          "description": "Process loss / cutting or dyeing wastage in the selected unit."
+        },
+        "ratePerUnitInr": {
+          "type": "number",
+          "description": "Unit job-work or processing rate in INR."
+        },
+        "totalCostInr": {
+          "type": "number",
+          "description": "Total INR cost incurred for this movement."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "completed"]
+        },
+        "activityDate": {
+          "type": "string",
+          "description": "YYYY-MM-DD date used for daily, weekly, monthly, and yearly trend charts.",
+          "maxLength": 20
+        },
+        "expectedReturnDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD expected return date for outward vendor challans.",
+          "maxLength": 20
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId", "lotId", "lotCode", "styleName", "stageName",
+        "locationType", "direction", "unit", "qtyProcessed",
+        "rejectedQty", "wastageQty", "ratePerUnitInr", "totalCostInr",
+        "status", "activityDate", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/stages/{stageId}": {
+      "schema": "WorkflowStage",
+      "description": "Configurable factory workflow stages owned by the manager."
+    },
+    "/vendors/{vendorId}": {
+      "schema": "Vendor",
+      "description": "External job-work vendors and material suppliers."
+    },
+    "/materials/{materialId}": {
+      "schema": "MaterialItem",
+      "description": "Yarn and fabric inventory records tracked in kg and INR."
+    },
+    "/lots/{lotId}": {
+      "schema": "ProductionLot",
+      "description": "T-shirt production lots starting from yarn or fabric."
+    },
+    "/movements/{movementId}": {
+      "schema": "MovementRecord",
+      "description": "Internal floor runs and external vendor challan movements."
+    }
+  }
+}
