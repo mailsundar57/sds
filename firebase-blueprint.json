@@ -1,458 +1,231 @@
 {
   "entities": {
-    "WorkflowStage": {
-      "title": "Workflow Stage",
-      "description": "Configurable production stage in the T-shirt manufacturing pipeline (internal or external vendor).",
+    "FabricRoll": {
+      "title": "Fabric Godown Entry",
+      "description": "Incoming fabric stock in Godown/Units 1-4 assigned a unique Fabric Serial Number per color, with Accessories 1 & 2 and live remaining kg balance.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the factory manager owning this record.",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "description": "Stage display name (e.g., Yarn Store, Knitting, Dyeing, Cutting, Stitching, Packing).",
-          "maxLength": 80
-        },
-        "code": {
-          "type": "string",
-          "description": "Short uppercase stage code (e.g., YRN, KNT, DYE, CUT, STH).",
-          "maxLength": 12,
-          "pattern": "^[A-Z0-9_-]+$"
-        },
-        "order": {
-          "type": "number",
-          "description": "Sequence index in the pipeline."
-        },
-        "category": {
-          "type": "string",
-          "description": "Stage grouping category.",
-          "enum": ["material", "fabric_prep", "production", "value_add", "finishing", "dispatch"]
-        },
-        "defaultLocationType": {
-          "type": "string",
-          "description": "Whether this stage is usually done in-house or at an outside vendor.",
-          "enum": ["internal", "vendor"]
-        },
-        "unit": {
-          "type": "string",
-          "description": "Primary tracking unit at this stage.",
-          "enum": ["kg", "pieces"]
-        },
-        "expectedLossPct": {
-          "type": "number",
-          "description": "Expected normal process loss percentage (0 to 50)."
-        },
-        "isActive": {
-          "type": "boolean",
-          "description": "Whether the stage is active for new lots."
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "ISO timestamp when created.",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "description": "ISO timestamp when last updated.",
-          "maxLength": 40
-        }
-      },
-      "required": ["ownerId", "name", "code", "order", "category", "defaultLocationType", "unit", "expectedLossPct", "isActive", "createdAt", "updatedAt"]
-    },
-    "Vendor": {
-      "title": "Outside Vendor",
-      "description": "External job-work vendor or supplier (knitting mill, dyeing house, printer, embroidery, stitching unit, washing).",
-      "type": "object",
-      "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the owner.",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "description": "Vendor company or unit name.",
-          "maxLength": 120
-        },
-        "specialty": {
-          "type": "string",
-          "description": "Primary job-work process handled by this vendor.",
-          "maxLength": 80
-        },
-        "contactName": {
-          "type": "string",
-          "description": "Primary contact person name.",
-          "maxLength": 80
-        },
-        "phone": {
-          "type": "string",
-          "description": "Phone number for one-tap mobile calls.",
-          "maxLength": 30
-        },
-        "location": {
-          "type": "string",
-          "description": "Area or industrial cluster.",
-          "maxLength": 120
-        },
-        "rateInr": {
-          "type": "number",
-          "description": "Standard job-work rate in INR."
-        },
-        "rateUnit": {
-          "type": "string",
-          "description": "Unit for the standard rate.",
-          "enum": ["kg", "pieces"]
-        },
-        "leadTimeDays": {
-          "type": "number",
-          "description": "Expected turnaround time in days."
-        },
-        "isActive": {
-          "type": "boolean",
-          "description": "Whether vendor is active."
-        },
-        "notes": {
-          "type": "string",
-          "description": "Quality, payment terms, or operational notes.",
-          "maxLength": 500
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": ["ownerId", "name", "specialty", "rateInr", "rateUnit", "leadTimeDays", "isActive", "createdAt", "updatedAt"]
-    },
-    "MaterialItem": {
-      "title": "Yarn or Fabric Inventory Item",
-      "description": "Stock item for raw yarn or knitted fabric tracked in kg and INR/kg.",
-      "type": "object",
-      "properties": {
-        "ownerId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "materialType": {
-          "type": "string",
-          "enum": ["yarn", "grey_fabric", "dyed_fabric", "trim"]
-        },
-        "color": {
-          "type": "string",
-          "maxLength": 60
-        },
-        "gsmOrCount": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "stockKg": {
-          "type": "number"
-        },
-        "reorderLevelKg": {
-          "type": "number"
-        },
-        "costPerKgInr": {
-          "type": "number"
-        },
-        "supplierName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": ["ownerId", "name", "materialType", "stockKg", "reorderLevelKg", "costPerKgInr", "createdAt", "updatedAt"]
-    },
-    "ProductionLot": {
-      "title": "Production Lot / Order",
-      "description": "A T-shirt production batch starting from Yarn or Fabric, tracking Cut pieces, Adas (QC reject) pieces, full-bundle Dispatchable pieces, and Loose pieces.",
-      "type": "object",
-      "properties": {
-        "ownerId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "lotCode": {
-          "type": "string",
-          "maxLength": 40,
-          "pattern": "^[A-Za-z0-9_-]+$"
-        },
-        "styleName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "buyerName": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "startSource": {
-          "type": "string",
-          "enum": ["yarn", "fabric"]
-        },
-        "fabricSpec": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "color": {
-          "type": "string",
-          "maxLength": 60
-        },
-        "sizeBreakdown": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "targetPieces": {
-          "type": "number",
-          "description": "Ordered target quantity in pieces."
-        },
-        "cutPieces": {
-          "type": "number",
-          "description": "Pieces received after the Cutting stage."
-        },
-        "completedPieces": {
-          "type": "number",
-          "description": "Total QC-passed ready pieces before bundle rounding (e.g. 4977)."
-        },
-        "rejectedPieces": {
-          "type": "number",
-          "description": "Adas pieces rejected at QC or processing stages (e.g. 23)."
-        },
-        "bundleSize": {
-          "type": "number",
-          "description": "Pieces per full dispatch bundle (default 10)."
-        },
-        "dispatchablePieces": {
-          "type": "number",
-          "description": "Pieces packed into complete bundles ready to dispatch (e.g. 4970)."
-        },
-        "loosePieces": {
-          "type": "number",
-          "description": "Remaining loose pieces after full bundles (e.g. 7)."
-        },
-        "plannedMaterialKg": {
-          "type": "number"
-        },
-        "actualMaterialKg": {
-          "type": "number"
-        },
-        "wastageKg": {
-          "type": "number"
-        },
-        "budgetCostInr": {
-          "type": "number"
-        },
-        "actualCostInr": {
-          "type": "number"
-        },
-        "sellingPricePerPieceInr": {
-          "type": "number"
-        },
-        "currentStageId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "currentStageName": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "currentLocationType": {
-          "type": "string",
-          "enum": ["internal", "vendor"]
-        },
-        "currentVendorId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "currentVendorName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "status": {
-          "type": "string",
-          "enum": ["planned", "in_progress", "at_vendor", "completed", "dispatched", "on_hold"]
-        },
-        "priority": {
-          "type": "string",
-          "enum": ["low", "normal", "high", "urgent"]
-        },
-        "startDate": {
-          "type": "string",
-          "maxLength": 20
-        },
-        "dueDate": {
-          "type": "string",
-          "maxLength": 20
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 600
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "fabricSerialNo": { "type": "string", "maxLength": 40, "pattern": "^[A-Za-z0-9_-]+$" },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "unit": { "type": "string", "enum": ["Unit 1", "Unit 2", "Unit 3", "Unit 4"] },
+        "fabricType": { "type": "string", "maxLength": 80 },
+        "gsm": { "type": "string", "maxLength": 30 },
+        "color": { "type": "string", "maxLength": 60 },
+        "receivedKg": { "type": "number" },
+        "issuedKg": { "type": "number" },
+        "remainingKg": { "type": "number" },
+        "rolls": { "type": "number" },
+        "accessory1": { "type": "string", "maxLength": 120 },
+        "accessory2": { "type": "string", "maxLength": 120 },
+        "amountInr": { "type": "number" },
+        "billId": { "type": "string", "maxLength": 60 },
+        "hasPhoto": { "type": "boolean" },
+        "receivedDate": { "type": "string", "maxLength": 20 },
+        "receivedByEmail": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": [
-        "ownerId", "lotCode", "styleName", "buyerName", "startSource",
-        "targetPieces", "cutPieces", "completedPieces", "rejectedPieces",
-        "bundleSize", "dispatchablePieces", "loosePieces",
-        "plannedMaterialKg", "actualMaterialKg", "wastageKg",
-        "budgetCostInr", "actualCostInr", "sellingPricePerPieceInr",
-        "currentStageName", "currentLocationType", "status", "priority",
-        "startDate", "dueDate", "createdAt", "updatedAt"
+        "fabricSerialNo", "supplierName", "unit", "fabricType", "gsm", "color",
+        "receivedKg", "issuedKg", "remainingKg", "rolls", "accessory1", "accessory2",
+        "amountInr", "billId", "hasPhoto", "receivedDate", "receivedByEmail",
+        "notes", "createdAt", "updatedAt"
       ]
     },
-    "MovementRecord": {
-      "title": "Floor & Vendor Movement / Challan",
-      "description": "Auditable movement or job-work challan tracking cut pieces, ready/dispatchable pieces, Adas pieces (QC rejects), Loose pieces, kg, and INR cost.",
+    "FabricPhoto": {
+      "title": "Compressed DC / Bill Photo",
+      "description": "Compressed base64 JPEG photo of supplier DC or bill attached to a FabricRoll.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "lotId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "lotCode": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "styleName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "stageId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "stageName": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "locationType": {
-          "type": "string",
-          "enum": ["internal", "vendor"]
-        },
-        "vendorId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "vendorName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "direction": {
-          "type": "string",
-          "enum": ["internal_run", "outward_vendor", "inward_vendor"]
-        },
-        "challanNo": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "unit": {
-          "type": "string",
-          "enum": ["kg", "pieces"]
-        },
-        "qtyProcessed": {
-          "type": "number",
-          "description": "Good quantity processed, cut, or dispatchable in full bundles."
-        },
-        "rejectedQty": {
-          "type": "number",
-          "description": "Adas pieces rejected at QC or processing."
-        },
-        "looseQty": {
-          "type": "number",
-          "description": "Loose pieces left over after full bundle packing."
-        },
-        "bundleSize": {
-          "type": "number",
-          "description": "Bundle packing size in pieces (e.g. 10)."
-        },
-        "wastageQty": {
-          "type": "number",
-          "description": "Process loss / cutting or dyeing wastage in kg."
-        },
-        "ratePerUnitInr": {
-          "type": "number"
-        },
-        "totalCostInr": {
-          "type": "number"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["open", "completed"]
-        },
-        "activityDate": {
-          "type": "string",
-          "maxLength": 20
-        },
-        "expectedReturnDate": {
-          "type": "string",
-          "maxLength": 20
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "fabricRollId": { "type": "string", "maxLength": 80 },
+        "dataUrl": { "type": "string", "maxLength": 450000 },
+        "uploadedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["fabricRollId", "dataUrl", "uploadedByEmail", "createdAt"]
+    },
+    "CatalogBatch": {
+      "title": "Catalog Batch (Lot Range)",
+      "description": "Multi-color T-shirt catalog batch assigning a sequential range of Lot Numbers (e.g. 1001-1008) in a single Cutting Unit.",
+      "type": "object",
+      "properties": {
+        "catalogRange": { "type": "string", "maxLength": 40 },
+        "startLotNo": { "type": "number" },
+        "endLotNo": { "type": "number" },
+        "styleName": { "type": "string", "maxLength": 120 },
+        "buyerName": { "type": "string", "maxLength": 100 },
+        "fabricType": { "type": "string", "maxLength": 80 },
+        "gsm": { "type": "string", "maxLength": 30 },
+        "cuttingUnit": { "type": "string", "enum": ["Unit 1", "Unit 2", "Unit 3", "Unit 4"] },
+        "packSize": { "type": "number" },
+        "colorCount": { "type": "number" },
+        "totalIssuedKg": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": [
-        "ownerId", "lotId", "lotCode", "styleName", "stageName",
-        "locationType", "direction", "unit", "qtyProcessed",
-        "rejectedQty", "looseQty", "bundleSize", "wastageQty",
-        "ratePerUnitInr", "totalCostInr", "status", "activityDate", "createdAt"
+        "catalogRange", "startLotNo", "endLotNo", "styleName", "buyerName",
+        "fabricType", "gsm", "cuttingUnit", "packSize", "colorCount",
+        "totalIssuedKg", "startDate", "dueDate", "createdByEmail", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ProductionLot": {
+      "title": "Individual Color Lot (e.g. 1001)",
+      "description": "Single unique color inside a Catalog Batch, tracked in kg at issue and strictly in pieces from Cutting through Vendors, QC (Adas), Packing (Boxes + Loose), and Dispatch.",
+      "type": "object",
+      "properties": {
+        "lotNo": { "type": "string", "maxLength": 24, "pattern": "^[A-Za-z0-9_-]+$" },
+        "lotNumber": { "type": "number" },
+        "catalogId": { "type": "string", "maxLength": 80 },
+        "catalogRange": { "type": "string", "maxLength": 40 },
+        "styleName": { "type": "string", "maxLength": 120 },
+        "buyerName": { "type": "string", "maxLength": 100 },
+        "fabricRollId": { "type": "string", "maxLength": 80 },
+        "fabricSerialNo": { "type": "string", "maxLength": 40 },
+        "fabricType": { "type": "string", "maxLength": 80 },
+        "gsm": { "type": "string", "maxLength": 30 },
+        "color": { "type": "string", "maxLength": 60 },
+        "issuedKg": { "type": "number" },
+        "cuttingUnit": { "type": "string", "enum": ["Unit 1", "Unit 2", "Unit 3", "Unit 4"] },
+        "sizeS": { "type": "number" },
+        "sizeM": { "type": "number" },
+        "sizeL": { "type": "number" },
+        "sizeXL": { "type": "number" },
+        "sizeXXL": { "type": "number" },
+        "cutPieces": { "type": "number" },
+        "availablePieces": { "type": "number" },
+        "missingPieces": { "type": "number" },
+        "adasPieces": { "type": "number" },
+        "packSize": { "type": "number" },
+        "packedBoxes": { "type": "number" },
+        "dispatchablePieces": { "type": "number" },
+        "loosePieces": { "type": "number" },
+        "currentStage": {
+          "type": "string",
+          "enum": ["cutting", "embroidery", "printing", "stitching", "returned_unit", "qc", "packing", "dispatched"]
+        },
+        "currentLocation": { "type": "string", "maxLength": 120 },
+        "currentVendorId": { "type": "string", "maxLength": 80 },
+        "currentVendorName": { "type": "string", "maxLength": 120 },
+        "activeJobId": { "type": "string", "maxLength": 80 },
+        "cuttingDate": { "type": "string", "maxLength": 20 },
+        "qcDate": { "type": "string", "maxLength": 20 },
+        "dispatchDate": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "lotNo", "lotNumber", "catalogId", "catalogRange", "styleName", "buyerName",
+        "fabricRollId", "fabricSerialNo", "fabricType", "gsm", "color", "issuedKg",
+        "cuttingUnit", "sizeS", "sizeM", "sizeL", "sizeXL", "sizeXXL", "cutPieces",
+        "availablePieces", "missingPieces", "adasPieces", "packSize", "packedBoxes",
+        "dispatchablePieces", "loosePieces", "currentStage", "currentLocation",
+        "currentVendorId", "currentVendorName", "activeJobId", "cuttingDate",
+        "qcDate", "dispatchDate", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "VendorJob": {
+      "title": "Outside Vendor Job (Embroidery / Printing / Stitching)",
+      "description": "Tracks pieces sent to a specialized vendor, optional direct handoff to next vendor, final return count into Unit 1-4, auto-calculated Missing Pieces, and Debit settlement status.",
+      "type": "object",
+      "properties": {
+        "lotId": { "type": "string", "maxLength": 80 },
+        "lotNo": { "type": "string", "maxLength": 24 },
+        "catalogRange": { "type": "string", "maxLength": 40 },
+        "color": { "type": "string", "maxLength": 60 },
+        "styleName": { "type": "string", "maxLength": 120 },
+        "processType": { "type": "string", "enum": ["embroidery", "printing", "stitching"] },
+        "vendorId": { "type": "string", "maxLength": 80 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "sequence": { "type": "number" },
+        "givenPieces": { "type": "number" },
+        "dateGiven": { "type": "string", "maxLength": 20 },
+        "expectedReturnDate": { "type": "string", "maxLength": 20 },
+        "expectedReturnUnit": { "type": "string", "maxLength": 20 },
+        "receivedPieces": { "type": "number" },
+        "dateReceived": { "type": "string", "maxLength": 20 },
+        "returnedUnit": { "type": "string", "maxLength": 20 },
+        "missingPieces": { "type": "number" },
+        "transferredToVendorName": { "type": "string", "maxLength": 120 },
+        "transferredToProcess": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["at_vendor", "transferred", "received"] },
+        "debitStatus": { "type": "string", "enum": ["none", "pending", "settled"] },
+        "debitAmountInr": { "type": "number" },
+        "debitSettledDate": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "lotId", "lotNo", "catalogRange", "color", "styleName", "processType",
+        "vendorId", "vendorName", "sequence", "givenPieces", "dateGiven",
+        "expectedReturnDate", "expectedReturnUnit", "receivedPieces",
+        "dateReceived", "returnedUnit", "missingPieces",
+        "transferredToVendorName", "transferredToProcess", "status",
+        "debitStatus", "debitAmountInr", "debitSettledDate", "notes",
+        "createdByEmail", "createdAt", "updatedAt"
+      ]
+    },
+    "Vendor": {
+      "title": "Specialized Vendor / Stitching Section / Fabric Supplier",
+      "description": "External partner categorized by specialty: fabric_supplier, stitching_section, embroidery, or printing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "vendorType": { "type": "string", "enum": ["fabric_supplier", "stitching_section", "embroidery", "printing"] },
+        "contactName": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "location": { "type": "string", "maxLength": 120 },
+        "debitRatePerPieceInr": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "name", "vendorType", "contactName", "phone", "location",
+        "debitRatePerPieceInr", "isActive", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "StaffAccess": {
+      "title": "Staff Privilege Grant",
+      "description": "Manager-controlled RBAC record keyed by lowercase Google email address granting section-specific privileges.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "unitScope": { "type": "string", "enum": ["All Units", "Unit 1", "Unit 2", "Unit 3", "Unit 4"] },
+        "canFabric": { "type": "boolean" },
+        "canCutting": { "type": "boolean" },
+        "canVendorOps": { "type": "boolean" },
+        "canQcPacking": { "type": "boolean" },
+        "canViewCosts": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "email", "displayName", "unitScope", "canFabric", "canCutting",
+        "canVendorOps", "canQcPacking", "canViewCosts", "isActive",
+        "createdAt", "updatedAt"
       ]
     }
   },
   "firestore": {
-    "/stages/{stageId}": {
-      "schema": "WorkflowStage",
-      "description": "Configurable factory workflow stages owned by the manager."
-    },
-    "/vendors/{vendorId}": {
-      "schema": "Vendor",
-      "description": "External job-work vendors and material suppliers."
-    },
-    "/materials/{materialId}": {
-      "schema": "MaterialItem",
-      "description": "Yarn and fabric inventory records tracked in kg and INR."
-    },
-    "/lots/{lotId}": {
-      "schema": "ProductionLot",
-      "description": "T-shirt production lots starting from yarn or fabric with Cut, Adas, Dispatchable bundle, and Loose tracking."
-    },
-    "/movements/{movementId}": {
-      "schema": "MovementRecord",
-      "description": "Internal floor runs and external vendor challan movements with Adas and Loose tracking."
-    }
+    "/fabric_rolls/{rollId}": { "schema": "FabricRoll", "description": "Godown incoming fabric serial numbers with live kg balances and Accessories 1 & 2." },
+    "/fabric_photos/{photoId}": { "schema": "FabricPhoto", "description": "Compressed DC/bill photos linked to fabric_rolls." },
+    "/catalog_batches/{catalogId}": { "schema": "CatalogBatch", "description": "Multi-color catalog batches (e.g. 1001-1008)." },
+    "/lots/{lotId}": { "schema": "ProductionLot", "description": "Individual color Lot Numbers tracked in pieces from Cutting to Dispatch." },
+    "/vendor_jobs/{jobId}": { "schema": "VendorJob", "description": "Embroidery, Printing, and Stitching vendor dispatches, direct handoffs, receipts, and Missing-Piece debit ledger." },
+    "/vendors/{vendorId}": { "schema": "Vendor", "description": "Directory of Fabric Suppliers, Stitching Sections, Embroidery, and Printing vendors." },
+    "/staff_access/{email}": { "schema": "StaffAccess", "description": "Manager-controlled staff privileges keyed by lowercase Google email." }
   }
 }
