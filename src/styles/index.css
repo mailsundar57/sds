@@ -1066,6 +1066,97 @@ a {
   }
 }
 
+/* Fabric DC Photo Upload & Cutting Matrix & RBAC Checkboxes */
+.photo-upload-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.photo-upload-box:hover {
+  border-color: var(--accent-copper);
+  color: var(--accent-copper);
+}
+
+.dc-thumb {
+  margin-top: 8px;
+  max-height: 140px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  object-fit: cover;
+}
+
+.fabric-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fabric-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  transition: all 0.14s ease;
+}
+
+.fabric-pick-chip.active {
+  background: var(--bg-ink);
+  border-color: var(--bg-ink);
+  color: #fff;
+}
+
+.cutting-grid-table th,
+.cutting-grid-table td {
+  padding: 6px 6px;
+}
+
+.grid-num-input {
+  width: 64px;
+  min-height: 34px !important;
+  padding: 4px 6px !important;
+  font-family: var(--font-mono);
+  font-size: 13px !important;
+  text-align: right;
+}
+
+.priv-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.priv-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  cursor: pointer;
+}
+
+.priv-check-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: auto;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
 /* Pipeline Bar */
 .pipeline-list {
   display: flex;

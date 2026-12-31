@@ -1,31 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
-  ArrowRightLeft,
   BarChart3,
   Boxes,
   Building2,
   ExternalLink,
-  Layers,
+  Lock,
   LogIn,
   LogOut,
-  Plus,
-  SlidersHorizontal,
+  PackageCheck,
+  Scissors,
+  Shield,
+  ShieldAlert,
 } from 'lucide-react';
-import { buildPreviewDataset } from './config/defaultWorkflow';
-import { DashboardView } from './components/DashboardView';
-import { InventoryView } from './components/InventoryView';
-import { LotsView } from './components/LotsView';
-import {
-  LotModal,
-  MaterialModal,
-  MovementModal,
-  StageModal,
-  VendorModal,
-} from './components/Modals';
-import { MovementsView } from './components/MovementsView';
-import { VendorsView } from './components/VendorsView';
-import { WorkflowSettingsView } from './components/WorkflowSettingsView';
+import { CuttingView } from './components/CuttingView';
+import { FabricGodownView } from './components/FabricGodownView';
+import { ManagerDashboardView } from './components/ManagerDashboardView';
+import { QcPackingView } from './components/QcPackingView';
+import { TeamAccessView } from './components/TeamAccessView';
+import { VendorLedgerView } from './components/VendorLedgerView';
+import { VendorOpsView } from './components/VendorOpsView';
+import { buildSdsSampleDataset } from './config/sdsSampleData';
 import {
   auth,
   getStandaloneUrl,
@@ -34,56 +29,63 @@ import {
   signOutAccount,
 } from './lib/firebase';
 import {
-  completeVendorChallan,
-  createLot,
-  createMaterial,
-  createStage,
-  createVendor,
-  deleteLot,
-  deleteMaterial,
-  deleteMovement,
-  deleteStage,
-  deleteVendor,
-  logMovementAndSyncLot,
-  seedDefaultStagesOnly,
-  seedFullSampleFactory,
-  subscribeFactoryData,
-  updateLot,
-  updateMaterial,
-  updateStage,
-  updateVendor,
-} from './services/firestoreService';
-import type {
-  AppTab,
-  MaterialItem,
-  MovementRecord,
-  ProductionLot,
-  Vendor,
-  WorkflowStage,
+  createCatalogBatchWithLots,
+  createFabricRoll,
+  deleteFabricRoll,
+  deleteStaffAccess,
+  deleteVendorRecord,
+  dispatchLotToVendor,
+  fetchOwnStaffAccess,
+  receiveVendorJobAtUnit,
+  resolvePermissions,
+  saveQcAndPacking,
+  saveStaffAccess,
+  saveVendor,
+  seedSdsSampleWorkspace,
+  settleVendorDebitJobs,
+  subscribeAuthorizedCollections,
+  transferVendorJobDirect,
+  updateLotCuttingCounts,
+} from './services/sdsFirestoreService';
+import {
+  MANAGER_EMAIL,
+  type AppTab,
+  type CatalogBatch,
+  type EffectivePermissions,
+  type FabricRoll,
+  type FactoryUnit,
+  type ProductionLot,
+  type StaffAccess,
+  type Vendor,
+  type VendorJob,
 } from './types/domain';
 
 const TAB_TITLES: Record<AppTab, string> = {
-  dashboard: 'Operations Dashboard',
-  lots: 'Production Lots',
-  movements: 'Floor & Vendor Challans',
-  vendors: 'Outside Vendors',
-  inventory: 'Yarn & Fabric Stock',
-  workflow: 'Workflow & Settings',
+  dashboard: 'Manager Dashboard',
+  fabric: 'Fabric Godown (Unit 1–4)',
+  cutting: 'Cutting & Catalogs',
+  vendor_ops: 'Vendor Ops (Emb · Prt · Sth)',
+  qc_packing: 'QC (Adas) & Packing',
+  vendor_ledger: 'Vendor Missing-Piece Ledger',
+  team: 'Team Privileges & Vendors',
 };
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [staffDoc, setStaffDoc] = useState<StaffAccess | null>(null);
+  const [permLoading, setPermLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
 
-  // Live synced collections (populated ONLY when signed in)
-  const [liveStages, setLiveStages] = useState<WorkflowStage[]>([]);
-  const [liveVendors, setLiveVendors] = useState<Vendor[]>([]);
-  const [liveMaterials, setLiveMaterials] = useState<MaterialItem[]>([]);
+  // Live synced Firestore state (only populated for authorized collections)
+  const [liveFabricRolls, setLiveFabricRolls] = useState<FabricRoll[]>([]);
+  const [liveCatalogs, setLiveCatalogs] = useState<CatalogBatch[]>([]);
   const [liveLots, setLiveLots] = useState<ProductionLot[]>([]);
-  const [liveMovements, setLiveMovements] = useState<MovementRecord[]>([]);
+  const [liveVendorJobs, setLiveVendorJobs] = useState<VendorJob[]>([]);
+  const [liveVendors, setLiveVendors] = useState<Vendor[]>([]);
+  const [liveStaffAccess, setLiveStaffAccess] = useState<StaffAccess[]>([]);
 
-  // UI feedback states
+  // Feedback states
   const [toast, setToast] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [showOpenBrowserLink, setShowOpenBrowserLink] = useState(
@@ -93,30 +95,7 @@ export const App: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
 
-  // Modal states
-  const [lotModal, setLotModal] = useState<{
-    open: boolean;
-    editing?: ProductionLot | null;
-  }>({ open: false });
-  const [moveModal, setMoveModal] = useState<{
-    open: boolean;
-    lot?: ProductionLot | null;
-  }>({ open: false });
-  const [vendorModal, setVendorModal] = useState<{
-    open: boolean;
-    editing?: Vendor | null;
-  }>({ open: false });
-  const [materialModal, setMaterialModal] = useState<{
-    open: boolean;
-    editing?: MaterialItem | null;
-  }>({ open: false });
-  const [stageModal, setStageModal] = useState<{
-    open: boolean;
-    editing?: WorkflowStage | null;
-  }>({ open: false });
-
-  // Preview dataset shown while signed out so the manager can explore immediately
-  const previewData = useMemo(() => buildPreviewDataset('preview'), []);
+  const previewData = useMemo(() => buildSdsSampleDataset(MANAGER_EMAIL), []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -125,64 +104,126 @@ export const App: React.FC = () => {
     }, 3200);
   };
 
+  // Resolve permissions: while signed out, show interactive Manager Preview
+  const perms: EffectivePermissions = useMemo(() => {
+    if (!user) {
+      return {
+        isManager: true,
+        isAuthorized: true,
+        displayName: 'Preview Mode',
+        email: '',
+        unitScope: 'All Units',
+        canDashboard: true,
+        canFabric: true,
+        canCutting: true,
+        canVendorOps: true,
+        canQcPacking: true,
+        canVendorLedger: true,
+        canManageTeam: true,
+        canViewCosts: true,
+      };
+    }
+    return resolvePermissions(user.email, staffDoc);
+  }, [user, staffDoc]);
+
+  // Auth listener + Staff Privilege resolution + Privilege-scoped Firestore subscriptions
   useEffect(() => {
-    let unsubData: (() => void) | null = null;
-    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
-      unsubData?.();
-      unsubData = null;
+    let unsubCollections: (() => void) | null = null;
+    let cancelled = false;
+
+    const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
+      unsubCollections?.();
+      unsubCollections = null;
       setUser(nextUser);
-      setAuthReady(true);
       setErrorBanner(null);
 
       if (!nextUser) {
-        setLiveStages([]);
-        setLiveVendors([]);
-        setLiveMaterials([]);
+        setStaffDoc(null);
+        setLiveFabricRolls([]);
+        setLiveCatalogs([]);
         setLiveLots([]);
-        setLiveMovements([]);
+        setLiveVendorJobs([]);
+        setLiveVendors([]);
+        setLiveStaffAccess([]);
+        setAuthReady(true);
+        setPermLoading(false);
         return;
       }
 
       setAuthNotice(null);
-      unsubData = subscribeFactoryData(nextUser.uid, {
-        onStages: setLiveStages,
-        onVendors: setLiveVendors,
-        onMaterials: setLiveMaterials,
+      setPermLoading(true);
+      const fetchedStaff = await fetchOwnStaffAccess(nextUser.email || '');
+      if (cancelled) return;
+      setStaffDoc(fetchedStaff);
+      setPermLoading(false);
+      setAuthReady(true);
+
+      const resolved = resolvePermissions(nextUser.email, fetchedStaff);
+      if (!resolved.isAuthorized) return;
+
+      // Auto-select first permitted tab for staff
+      if (!resolved.canDashboard) {
+        if (resolved.canFabric) setActiveTab('fabric');
+        else if (resolved.canCutting) setActiveTab('cutting');
+        else if (resolved.canVendorOps) setActiveTab('vendor_ops');
+        else if (resolved.canQcPacking) setActiveTab('qc_packing');
+      }
+
+      unsubCollections = subscribeAuthorizedCollections(resolved, {
+        onFabricRolls: setLiveFabricRolls,
+        onCatalogBatches: setLiveCatalogs,
         onLots: setLiveLots,
-        onMovements: setLiveMovements,
+        onVendorJobs: setLiveVendorJobs,
+        onVendors: setLiveVendors,
+        onStaffAccess: setLiveStaffAccess,
         onError: (err) => setErrorBanner(err.message),
       });
     });
 
     return () => {
-      unsubData?.();
+      cancelled = true;
+      unsubCollections?.();
       unsubAuth();
     };
   }, []);
 
-  const stages = user ? liveStages : previewData.stages;
+  // Apply unit scope filter if a staff member is restricted to one Unit
+  const rawFabricRolls = user ? liveFabricRolls : previewData.fabricRolls;
+  const rawCatalogs = user ? liveCatalogs : previewData.catalogBatches;
+  const rawLots = user ? liveLots : previewData.lots;
+  const rawVendorJobs = user ? liveVendorJobs : previewData.vendorJobs;
   const vendors = user ? liveVendors : previewData.vendors;
-  const materials = user ? liveMaterials : previewData.materials;
-  const lots = user ? liveLots : previewData.lots;
-  const movements = user ? liveMovements : previewData.movements;
+  const staffAccess = user ? liveStaffAccess : previewData.staffAccess;
 
-  const openChallanCount = useMemo(
-    () =>
-      movements.filter(
-        (m) => m.direction === 'outward_vendor' && m.status === 'open'
-      ).length,
-    [movements]
-  );
+  const fabricRolls = useMemo(() => {
+    if (perms.unitScope === 'All Units') return rawFabricRolls;
+    return rawFabricRolls.filter((r) => r.unit === perms.unitScope);
+  }, [rawFabricRolls, perms.unitScope]);
 
-  const ensureSignedInUser = async (): Promise<User | null> => {
+  const catalogBatches = useMemo(() => {
+    if (perms.unitScope === 'All Units') return rawCatalogs;
+    return rawCatalogs.filter((c) => c.cuttingUnit === perms.unitScope);
+  }, [rawCatalogs, perms.unitScope]);
+
+  const lots = useMemo(() => {
+    if (perms.unitScope === 'All Units') return rawLots;
+    return rawLots.filter((l) => l.cuttingUnit === perms.unitScope);
+  }, [rawLots, perms.unitScope]);
+
+  const vendorJobs = useMemo(() => {
+    if (perms.unitScope === 'All Units') return rawVendorJobs;
+    const allowedLotIds = new Set(lots.map((l) => l.id));
+    return rawVendorJobs.filter((j) => allowedLotIds.has(j.lotId));
+  }, [rawVendorJobs, lots, perms.unitScope]);
+
+  const defaultUnit: FactoryUnit =
+    perms.unitScope === 'All Units' ? 'Unit 1' : perms.unitScope;
+
+  const ensureSignedIn = async (): Promise<User | null> => {
     if (auth.currentUser) return auth.currentUser;
     const res = await signInWithGoogleAccount();
-    if (res.needsExternalBrowser) {
-      setShowOpenBrowserLink(true);
-    }
-    if (res.errorMessage) {
-      setAuthNotice(res.errorMessage);
-    }
+    if (res.needsExternalBrowser) setShowOpenBrowserLink(true);
+    if (res.errorMessage) setAuthNotice(res.errorMessage);
     if (res.user) {
       setAuthNotice(null);
       showToast(`Signed in as ${res.user.displayName || res.user.email}`);
@@ -190,22 +231,27 @@ export const App: React.FC = () => {
     return res.user;
   };
 
-  const handleSignInClick = async () => {
-    await ensureSignedInUser();
+  const withSave = async (fn: () => Promise<void>, successMsg: string) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    setSaving(true);
+    try {
+      await fn();
+      showToast(successMsg);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleSignOutClick = async () => {
-    await signOutAccount();
-    showToast('Signed out');
-  };
-
-  const handleLoadDefaultStages = async () => {
-    const activeUser = await ensureSignedInUser();
+  const handleLoadSampleData = async () => {
+    const activeUser = await ensureSignedIn();
     if (!activeUser) return;
     setIsSeeding(true);
     try {
-      await seedDefaultStagesOnly(activeUser.uid);
-      showToast('Loaded 11 default T-shirt manufacturing stages');
+      await seedSdsSampleWorkspace(activeUser.email || MANAGER_EMAIL);
+      showToast('Sample SDS garments data loaded (Cat 1001–1008 + Vendors)');
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : String(err));
     } finally {
@@ -213,340 +259,114 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleLoadSampleFactory = async () => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser) return;
-    setIsSeeding(true);
-    try {
-      await seedFullSampleFactory(activeUser.uid);
-      showToast('Sample factory lots, vendors & trend history loaded');
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsSeeding(false);
+  const pendingMissingCount = useMemo(
+    () =>
+      vendorJobs
+        .filter((j) => j.missingPieces > 0 && j.debitStatus === 'pending')
+        .reduce((s, j) => s + j.missingPieces, 0),
+    [vendorJobs]
+  );
+
+  const atVendorCount = useMemo(
+    () => vendorJobs.filter((j) => j.status === 'at_vendor').length,
+    [vendorJobs]
+  );
+
+  const navItems = useMemo(() => {
+    const items: {
+      id: AppTab;
+      label: string;
+      shortLabel: string;
+      icon: React.ReactNode;
+      badge?: number;
+      badgeAlert?: boolean;
+    }[] = [];
+
+    if (perms.canDashboard) {
+      items.push({
+        id: 'dashboard',
+        label: 'Dashboard',
+        shortLabel: 'Home',
+        icon: <BarChart3 size={18} />,
+      });
     }
-  };
-
-  /* CRUD Handlers (deferred Google Sign-In on save) */
-  const handleSaveLot = async (
-    payload: Omit<ProductionLot, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-    existingId?: string
-  ) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser) return;
-    setSaving(true);
-    try {
-      if (existingId && user) {
-        await updateLot(existingId, payload);
-        showToast(`Updated ${payload.lotCode}`);
-      } else {
-        await createLot(activeUser.uid, payload);
-        showToast(`Created ${payload.lotCode}`);
-      }
-      setLotModal({ open: false });
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
+    if (perms.canFabric) {
+      items.push({
+        id: 'fabric',
+        label: 'Fabric Godown',
+        shortLabel: 'Fabric',
+        icon: <Boxes size={18} />,
+        badge: fabricRolls.filter((r) => r.remainingKg > 0).length || undefined,
+      });
     }
-  };
-
-  const handleDeleteLot = async (lot: ProductionLot) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    if (!window.confirm(`Delete lot ${lot.lotCode} (${lot.styleName})?`)) return;
-    try {
-      await deleteLot(lot.id);
-      showToast(`Deleted ${lot.lotCode}`);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
+    if (perms.canCutting) {
+      items.push({
+        id: 'cutting',
+        label: 'Cutting & Catalogs',
+        shortLabel: 'Cutting',
+        icon: <Scissors size={18} />,
+      });
     }
-  };
-
-  const handleSaveMovement = async (
-    payload: Omit<MovementRecord, 'id' | 'ownerId' | 'createdAt'>,
-    targetLot?: ProductionLot
-  ) => {
-    const wasSignedOut = !user;
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser) return;
-    setSaving(true);
-    try {
-      let resolvedPayload = payload;
-      let resolvedLot = wasSignedOut ? undefined : targetLot;
-
-      if (wasSignedOut && targetLot) {
-        const {
-          id: _previewId,
-          ownerId: _previewOwner,
-          createdAt: _previewCreated,
-          updatedAt: _previewUpdated,
-          ...lotSeed
-        } = targetLot;
-        const createdLotId = await createLot(activeUser.uid, lotSeed);
-        resolvedPayload = {
-          ...payload,
-          lotId: createdLotId,
-        };
-        resolvedLot = {
-          ...targetLot,
-          id: createdLotId,
-          ownerId: activeUser.uid,
-        };
-      }
-
-      await logMovementAndSyncLot(activeUser.uid, resolvedPayload, resolvedLot);
-      showToast(`Logged ${resolvedPayload.stageName} for ${resolvedPayload.lotCode}`);
-      setMoveModal({ open: false });
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
+    if (perms.canVendorOps) {
+      items.push({
+        id: 'vendor_ops',
+        label: 'Vendor Operations',
+        shortLabel: 'Vendors',
+        icon: <Building2 size={18} />,
+        badge: atVendorCount || undefined,
+        badgeAlert: atVendorCount > 0,
+      });
     }
-  };
-
-  const handleMarkChallanComplete = async (mv: MovementRecord) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    const lot = lots.find((l) => l.id === mv.lotId);
-    try {
-      await completeVendorChallan(mv.id, lot);
-      showToast(`Marked challan ${mv.challanNo || mv.lotCode} received`);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
+    if (perms.canQcPacking) {
+      items.push({
+        id: 'qc_packing',
+        label: 'QC & Packing',
+        shortLabel: 'QC/Pack',
+        icon: <PackageCheck size={18} />,
+      });
     }
-  };
-
-  const handleDeleteMovement = async (mv: MovementRecord) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    if (!window.confirm(`Delete movement ${mv.challanNo || mv.lotCode}?`)) return;
-    try {
-      await deleteMovement(mv.id);
-      showToast('Movement entry deleted');
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
+    if (perms.canVendorLedger) {
+      items.push({
+        id: 'vendor_ledger',
+        label: 'Missing Debit Ledger',
+        shortLabel: 'Debits',
+        icon: <ShieldAlert size={18} />,
+        badge: pendingMissingCount || undefined,
+        badgeAlert: pendingMissingCount > 0,
+      });
     }
-  };
-
-  const handleSaveVendor = async (
-    payload: Omit<Vendor, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-    existingId?: string
-  ) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser) return;
-    setSaving(true);
-    try {
-      if (existingId && user) {
-        await updateVendor(existingId, payload);
-        showToast(`Updated ${payload.name}`);
-      } else {
-        await createVendor(activeUser.uid, payload);
-        showToast(`Added vendor ${payload.name}`);
-      }
-      setVendorModal({ open: false });
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
+    if (perms.canManageTeam) {
+      items.push({
+        id: 'team',
+        label: 'Team & Setup',
+        shortLabel: 'Team',
+        icon: <Shield size={18} />,
+      });
     }
-  };
+    return items;
+  }, [perms, fabricRolls, atVendorCount, pendingMissingCount]);
 
-  const handleDeleteVendor = async (vn: Vendor) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    if (!window.confirm(`Remove vendor ${vn.name}?`)) return;
-    try {
-      await deleteVendor(vn.id);
-      showToast(`Removed ${vn.name}`);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSaveMaterial = async (
-    payload: Omit<MaterialItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-    existingId?: string
-  ) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser) return;
-    setSaving(true);
-    try {
-      if (existingId && user) {
-        await updateMaterial(existingId, payload);
-        showToast(`Updated ${payload.name}`);
-      } else {
-        await createMaterial(activeUser.uid, payload);
-        showToast(`Added ${payload.name}`);
-      }
-      setMaterialModal({ open: false });
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleAdjustStock = async (item: MaterialItem, deltaKg: number) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    const nextKg = Math.max(0, Number((item.stockKg + deltaKg).toFixed(1)));
-    try {
-      await updateMaterial(item.id, { stockKg: nextKg });
-      showToast(
-        `${item.name}: ${deltaKg > 0 ? '+' : ''}${deltaKg} kg → ${nextKg} kg`
-      );
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleDeleteMaterial = async (item: MaterialItem) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    if (!window.confirm(`Delete material ${item.name}?`)) return;
-    try {
-      await deleteMaterial(item.id);
-      showToast(`Deleted ${item.name}`);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSaveStage = async (
-    payload: Omit<WorkflowStage, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
-    existingId?: string
-  ) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser) return;
-    setSaving(true);
-    try {
-      if (existingId && user) {
-        await updateStage(existingId, payload);
-        showToast(`Updated stage ${payload.name}`);
-      } else {
-        await createStage(activeUser.uid, payload);
-        showToast(`Added stage ${payload.name}`);
-      }
-      setStageModal({ open: false });
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleReorderStage = async (
-    stage: WorkflowStage,
-    direction: 'up' | 'down'
-  ) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    const sorted = [...stages].sort((a, b) => a.order - b.order);
-    const idx = sorted.findIndex((s) => s.id === stage.id);
-    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
-    const other = sorted[swapIdx];
-    try {
-      await Promise.all([
-        updateStage(stage.id, { order: other.order }),
-        updateStage(other.id, { order: stage.order }),
-      ]);
-      showToast(`Reordered ${stage.name}`);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleToggleStageActive = async (stage: WorkflowStage) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    try {
-      await updateStage(stage.id, { isActive: !stage.isActive });
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleDeleteStage = async (stage: WorkflowStage) => {
-    const activeUser = await ensureSignedInUser();
-    if (!activeUser || !user) return;
-    if (!window.confirm(`Remove workflow stage ${stage.name}?`)) return;
-    try {
-      await deleteStage(stage.id);
-      showToast(`Removed stage ${stage.name}`);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const navItems: {
-    id: AppTab;
-    label: string;
-    shortLabel: string;
-    icon: React.ReactNode;
-    badge?: number;
-    badgeAlert?: boolean;
-  }[] = [
-    {
-      id: 'dashboard',
-      label: 'Dashboard',
-      shortLabel: 'Trends',
-      icon: <BarChart3 size={18} />,
-    },
-    {
-      id: 'lots',
-      label: 'Production Lots',
-      shortLabel: 'Lots',
-      icon: <Layers size={18} />,
-      badge: lots.filter(
-        (l) => l.status !== 'dispatched' && l.status !== 'completed'
-      ).length,
-    },
-    {
-      id: 'movements',
-      label: 'Moves & Challans',
-      shortLabel: 'Moves',
-      icon: <ArrowRightLeft size={18} />,
-      badge: openChallanCount || undefined,
-      badgeAlert: openChallanCount > 0,
-    },
-    {
-      id: 'vendors',
-      label: 'Outside Vendors',
-      shortLabel: 'Vendors',
-      icon: <Building2 size={18} />,
-      badge: vendors.length || undefined,
-    },
-    {
-      id: 'inventory',
-      label: 'Yarn & Fabric',
-      shortLabel: 'Stock',
-      icon: <Boxes size={18} />,
-    },
-    {
-      id: 'workflow',
-      label: 'Workflow & Setup',
-      shortLabel: 'Setup',
-      icon: <SlidersHorizontal size={18} />,
-    },
-  ];
-
-  const isSignedInEmpty =
+  const isManagerEmpty =
     Boolean(user) &&
-    liveStages.length === 0 &&
-    liveLots.length === 0 &&
-    liveMovements.length === 0;
+    perms.isManager &&
+    liveFabricRolls.length === 0 &&
+    liveLots.length === 0;
 
   return (
     <div className="app-shell">
-      {/* Desktop Left Sidebar */}
+      {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand-lockup">
           <div className="brand-mark">SDS</div>
           <div>
             <div className="brand-title">SDS garments</div>
-            <div className="brand-sub">T-Shirt Ops Manager</div>
+            <div className="brand-sub">
+              {user
+                ? perms.isManager
+                  ? 'Manager · All Units'
+                  : `${perms.displayName}`
+                : 'Fabric → Dispatch Ops'}
+            </div>
           </div>
         </div>
 
@@ -554,7 +374,6 @@ export const App: React.FC = () => {
           {navItems.map((item) => (
             <button
               key={item.id}
-              id={`nav-${item.id}`}
               type="button"
               className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
               onClick={() => setActiveTab(item.id)}
@@ -578,14 +397,14 @@ export const App: React.FC = () => {
                   {user.photoURL ? (
                     <img src={user.photoURL} alt={user.displayName || 'User'} />
                   ) : (
-                    (user.displayName || user.email || 'M')
+                    (user.displayName || user.email || 'S')
                       .slice(0, 1)
                       .toUpperCase()
                   )}
                 </div>
                 <div className="user-meta">
                   <div className="user-name">
-                    {user.displayName || 'Factory Manager'}
+                    {perms.isManager ? 'Manager (Admin)' : perms.displayName}
                   </div>
                   <div className="user-email">{user.email}</div>
                 </div>
@@ -593,18 +412,20 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                style={{ color: 'rgba(255,255,255,0.75)', justifyContent: 'flex-start' }}
-                onClick={handleSignOutClick}
+                style={{
+                  color: 'rgba(255,255,255,0.75)',
+                  justifyContent: 'flex-start',
+                }}
+                onClick={() => signOutAccount()}
               >
                 <LogOut size={15} /> Sign Out
               </button>
             </>
           ) : (
             <button
-              id="btn-sidebar-signin"
               type="button"
               className="btn btn-primary"
-              onClick={handleSignInClick}
+              onClick={() => ensureSignedIn()}
             >
               <LogIn size={16} /> Sign in with Google
             </button>
@@ -624,49 +445,53 @@ export const App: React.FC = () => {
                 SDS
               </div>
             </div>
-            <h1 className="page-title">{TAB_TITLES[activeTab]}</h1>
+            <h1 className="page-title">
+              {user && !perms.isAuthorized
+                ? 'Access Pending'
+                : TAB_TITLES[activeTab]}
+            </h1>
           </div>
 
           <div className="topbar-actions">
-            <button
-              id="btn-topbar-move"
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setMoveModal({ open: true, lot: null })}
-            >
-              <Plus size={15} /> Log Move
-            </button>
-            {!user && authReady && (
+            {user ? (
               <button
-                id="btn-topbar-signin"
                 type="button"
-                className="btn btn-dark btn-sm"
-                onClick={handleSignInClick}
+                className="btn btn-secondary btn-sm"
+                onClick={() => signOutAccount()}
               >
-                <LogIn size={14} /> Sign In
+                <LogOut size={14} /> Sign Out
               </button>
+            ) : (
+              authReady && (
+                <button
+                  type="button"
+                  className="btn btn-dark btn-sm"
+                  onClick={() => ensureSignedIn()}
+                >
+                  <LogIn size={14} /> Sign In
+                </button>
+              )
             )}
           </div>
         </header>
 
         <main className="page-container">
-          {/* Preview Mode Banner (when signed out) */}
           {authReady && !user && (
             <div className="sync-banner">
               <div className="sync-banner-copy">
                 <div className="sync-banner-title">
-                  Interactive Preview · Sample T-Shirt Factory Data
+                  Interactive Preview · SDS garments (Cat 1001–1008 Sample)
                 </div>
                 <div className="sync-banner-sub">
-                  Sign in with Google to save your own lots, outside vendor
-                  challans, and yarn/fabric stock across phone and desktop.
+                  Sign in with Google as Manager or an approved Staff In-Charge
+                  to record live factory data.
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={handleSignInClick}
+                  onClick={() => ensureSignedIn()}
                 >
                   <LogIn size={14} /> Sign in with Google
                 </button>
@@ -677,43 +502,33 @@ export const App: React.FC = () => {
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
                   >
-                    <ExternalLink size={14} /> Open in Browser to Sign In
+                    <ExternalLink size={14} /> Open in Browser
                   </a>
                 )}
               </div>
             </div>
           )}
 
-          {/* Signed-in Empty Workspace Onboarding Banner */}
-          {isSignedInEmpty && (
+          {isManagerEmpty && (
             <div className="sync-banner">
               <div className="sync-banner-copy">
                 <div className="sync-banner-title">
-                  Welcome to your factory workspace
+                  Welcome, Manager — Your SDS garments workspace is ready
                 </div>
                 <div className="sync-banner-sub">
-                  Start clean with the 11 standard Yarn/Fabric → Dispatch stages,
-                  or load sample factory records to explore all trend charts.
+                  Start receiving fabric directly in Fabric Godown, or load the
+                  sample Cat 1001–1008 dataset to explore all dashboards &amp;
+                  ledgers.
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={handleLoadDefaultStages}
-                  disabled={isSeeding}
-                >
-                  Start Clean (11 Stages)
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleLoadSampleFactory}
-                  disabled={isSeeding}
-                >
-                  Load Sample Factory Data
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={isSeeding}
+                onClick={handleLoadSampleData}
+              >
+                {isSeeding ? 'Loading...' : 'Load Sample SDS Data'}
+              </button>
             </div>
           )}
 
@@ -744,156 +559,217 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Active Page View */}
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              stages={stages}
-              lots={lots}
-              movements={movements}
-              materials={materials}
-              onNavigate={setActiveTab}
-              onQuickLogMove={(lot) => setMoveModal({ open: true, lot })}
-              onQuickNewLot={() => setLotModal({ open: true, editing: null })}
-            />
-          )}
+          {/* Unauthorized Staff Holding Screen */}
+          {user && !permLoading && !perms.isAuthorized ? (
+            <div className="card empty-state" style={{ padding: '48px 24px' }}>
+              <Lock size={34} color="var(--accent-copper)" />
+              <h2 style={{ margin: 0 }}>Manager Approval Required</h2>
+              <p style={{ maxWidth: '460px', margin: 0, fontSize: '14px' }}>
+                You are signed in as{' '}
+                <strong className="mono">{user.email}</strong>. Ask the SDS
+                garments Manager to add this email under{' '}
+                <strong>Team &amp; Setup</strong> and assign your section
+                privileges (Fabric Godown, Cutting, Vendor Operations, or QC
+                &amp; Packing).
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => signOutAccount()}
+              >
+                Sign Out &amp; Switch Account
+              </button>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'dashboard' && perms.canDashboard && (
+                <ManagerDashboardView
+                  fabricRolls={fabricRolls}
+                  lots={lots}
+                  vendorJobs={vendorJobs}
+                  onNavigate={setActiveTab}
+                />
+              )}
 
-          {activeTab === 'lots' && (
-            <LotsView
-              lots={lots}
-              stages={stages}
-              movements={movements}
-              onNewLot={() => setLotModal({ open: true, editing: null })}
-              onEditLot={(lot) => setLotModal({ open: true, editing: lot })}
-              onDeleteLot={handleDeleteLot}
-              onLogMoveForLot={(lot) => setMoveModal({ open: true, lot })}
-            />
-          )}
+              {activeTab === 'fabric' && perms.canFabric && (
+                <FabricGodownView
+                  fabricRolls={fabricRolls}
+                  suppliers={vendors.filter(
+                    (v) => v.vendorType === 'fabric_supplier'
+                  )}
+                  canViewCosts={perms.canViewCosts}
+                  isManager={perms.isManager}
+                  defaultUnit={defaultUnit}
+                  userEmail={(user?.email || MANAGER_EMAIL).toLowerCase()}
+                  saving={saving}
+                  onCreateRoll={async (data, photo) =>
+                    withSave(
+                      async () => {
+                        await createFabricRoll(data, photo);
+                      },
+                      `Received ${data.fabricSerialNo} (${data.color} · ${data.receivedKg} kg)`
+                    )
+                  }
+                  onDeleteRoll={async (roll) => {
+                    if (!window.confirm(`Delete ${roll.fabricSerialNo}?`)) return;
+                    await withSave(
+                      () => deleteFabricRoll(roll.id),
+                      `Deleted ${roll.fabricSerialNo}`
+                    );
+                  }}
+                />
+              )}
 
-          {activeTab === 'movements' && (
-            <MovementsView
-              movements={movements}
-              onLogMovement={() => setMoveModal({ open: true, lot: null })}
-              onMarkChallanComplete={handleMarkChallanComplete}
-              onDeleteMovement={handleDeleteMovement}
-            />
-          )}
+              {activeTab === 'cutting' && perms.canCutting && (
+                <CuttingView
+                  fabricRolls={fabricRolls}
+                  catalogBatches={catalogBatches}
+                  lots={lots}
+                  defaultUnit={defaultUnit}
+                  userEmail={(user?.email || MANAGER_EMAIL).toLowerCase()}
+                  saving={saving}
+                  onCreateCatalogBatch={async (params) =>
+                    withSave(
+                      async () => {
+                        await createCatalogBatchWithLots(params);
+                      },
+                      `Created Catalog Batch (${params.colorEntries.length} lots)`
+                    )
+                  }
+                  onUpdateCutSizes={async (lot, sizes) =>
+                    withSave(
+                      () => updateLotCuttingCounts(lot, sizes),
+                      `Updated cut counts for Lot ${lot.lotNo}`
+                    )
+                  }
+                />
+              )}
 
-          {activeTab === 'vendors' && (
-            <VendorsView
-              vendors={vendors}
-              movements={movements}
-              onAddVendor={() => setVendorModal({ open: true, editing: null })}
-              onEditVendor={(vn) => setVendorModal({ open: true, editing: vn })}
-              onDeleteVendor={handleDeleteVendor}
-            />
-          )}
+              {activeTab === 'vendor_ops' && perms.canVendorOps && (
+                <VendorOpsView
+                  lots={lots}
+                  vendorJobs={vendorJobs}
+                  vendors={vendors}
+                  defaultUnit={defaultUnit}
+                  userEmail={(user?.email || MANAGER_EMAIL).toLowerCase()}
+                  saving={saving}
+                  onDispatchToVendor={async (params) =>
+                    withSave(
+                      async () => {
+                        await dispatchLotToVendor(params);
+                      },
+                      `Sent Lot ${params.lot.lotNo} to ${params.vendor.name}`
+                    )
+                  }
+                  onTransferDirect={async (params) =>
+                    withSave(
+                      async () => {
+                        await transferVendorJobDirect(params);
+                      },
+                      `Transferred Lot ${params.lot.lotNo} → ${params.nextVendor.name}`
+                    )
+                  }
+                  onReceiveAtUnit={async (params) =>
+                    withSave(
+                      () => receiveVendorJobAtUnit(params),
+                      `Received Lot ${params.lot.lotNo} into ${params.returnedUnit}`
+                    )
+                  }
+                />
+              )}
 
-          {activeTab === 'inventory' && (
-            <InventoryView
-              materials={materials}
-              onAddMaterial={() =>
-                setMaterialModal({ open: true, editing: null })
-              }
-              onEditMaterial={(mt) =>
-                setMaterialModal({ open: true, editing: mt })
-              }
-              onDeleteMaterial={handleDeleteMaterial}
-              onAdjustStock={handleAdjustStock}
-            />
-          )}
+              {activeTab === 'qc_packing' && perms.canQcPacking && (
+                <QcPackingView
+                  lots={lots}
+                  saving={saving}
+                  onSaveQcAndPacking={async (params) =>
+                    withSave(
+                      () => saveQcAndPacking(params),
+                      params.markDispatched
+                        ? `Dispatched Lot ${params.lot.lotNo}`
+                        : `Saved QC & Packing for Lot ${params.lot.lotNo}`
+                    )
+                  }
+                />
+              )}
 
-          {activeTab === 'workflow' && (
-            <WorkflowSettingsView
-              stages={stages}
-              lots={lots}
-              vendors={vendors}
-              materials={materials}
-              movements={movements}
-              isSignedIn={Boolean(user)}
-              isSeeding={isSeeding}
-              onAddStage={() => setStageModal({ open: true, editing: null })}
-              onEditStage={(st) => setStageModal({ open: true, editing: st })}
-              onDeleteStage={handleDeleteStage}
-              onReorderStage={handleReorderStage}
-              onToggleStageActive={handleToggleStageActive}
-              onLoadDefaultStages={handleLoadDefaultStages}
-              onLoadSampleFactory={handleLoadSampleFactory}
-            />
+              {activeTab === 'vendor_ledger' && perms.canVendorLedger && (
+                <VendorLedgerView
+                  vendors={vendors}
+                  vendorJobs={vendorJobs}
+                  saving={saving}
+                  onSettleDebits={async (ids, dt) =>
+                    withSave(
+                      () => settleVendorDebitJobs(ids, dt),
+                      `Marked ${ids.length} shortage(s) as settled`
+                    )
+                  }
+                />
+              )}
+
+              {activeTab === 'team' && perms.canManageTeam && (
+                <TeamAccessView
+                  staffAccess={staffAccess}
+                  vendors={vendors}
+                  saving={saving}
+                  isSeeding={isSeeding}
+                  onSaveStaff={async (data, isExisting, created) =>
+                    withSave(
+                      () => saveStaffAccess(data, isExisting, created),
+                      `Saved privileges for ${data.email}`
+                    )
+                  }
+                  onDeleteStaff={async (st) => {
+                    if (!window.confirm(`Revoke access for ${st.email}?`)) return;
+                    await withSave(
+                      () => deleteStaffAccess(st.id),
+                      `Revoked access for ${st.email}`
+                    );
+                  }}
+                  onSaveVendor={async (data, existingId) =>
+                    withSave(
+                      () => saveVendor(data, existingId),
+                      `Saved vendor ${data.name}`
+                    )
+                  }
+                  onDeleteVendor={async (vn) => {
+                    if (!window.confirm(`Delete vendor ${vn.name}?`)) return;
+                    await withSave(
+                      () => deleteVendorRecord(vn.id),
+                      `Removed ${vn.name}`
+                    );
+                  }}
+                  onLoadSampleData={handleLoadSampleData}
+                />
+              )}
+            </>
           )}
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="bottom-nav" aria-label="Mobile navigation">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`bottom-nav-btn ${
-              activeTab === item.id ? 'active' : ''
-            }`}
-            onClick={() => setActiveTab(item.id)}
-          >
-            {item.icon}
-            <span>{item.shortLabel}</span>
-          </button>
-        ))}
-      </nav>
-
-      {/* Modals / Bottom Sheets */}
-      {lotModal.open && (
-        <LotModal
-          initial={lotModal.editing}
-          stages={stages}
-          vendors={vendors}
-          saving={saving}
-          onClose={() => setLotModal({ open: false })}
-          onSave={handleSaveLot}
-        />
-      )}
-
-      {moveModal.open && (
-        <MovementModal
-          preselectedLot={moveModal.lot}
-          lots={lots}
-          stages={stages}
-          vendors={vendors}
-          saving={saving}
-          onClose={() => setMoveModal({ open: false })}
-          onSave={handleSaveMovement}
-        />
-      )}
-
-      {vendorModal.open && (
-        <VendorModal
-          initial={vendorModal.editing}
-          saving={saving}
-          onClose={() => setVendorModal({ open: false })}
-          onSave={handleSaveVendor}
-        />
-      )}
-
-      {materialModal.open && (
-        <MaterialModal
-          initial={materialModal.editing}
-          saving={saving}
-          onClose={() => setMaterialModal({ open: false })}
-          onSave={handleSaveMaterial}
-        />
-      )}
-
-      {stageModal.open && (
-        <StageModal
-          initial={stageModal.editing}
-          nextOrder={
-            stages.length > 0
-              ? Math.max(...stages.map((s) => s.order)) + 1
-              : 1
-          }
-          saving={saving}
-          onClose={() => setStageModal({ open: false })}
-          onSave={handleSaveStage}
-        />
+      {/* Mobile Bottom Nav (only shows permitted tabs!) */}
+      {navItems.length > 0 && (
+        <nav
+          className="bottom-nav"
+          style={{
+            gridTemplateColumns: `repeat(${Math.min(7, navItems.length)}, 1fr)`,
+          }}
+          aria-label="Mobile navigation"
+        >
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`bottom-nav-btn ${
+                activeTab === item.id ? 'active' : ''
+              }`}
+              onClick={() => setActiveTab(item.id)}
+            >
+              {item.icon}
+              <span>{item.shortLabel}</span>
+            </button>
+          ))}
+        </nav>
       )}
 
       {toast && (
