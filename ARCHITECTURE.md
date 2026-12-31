@@ -1,6 +1,6 @@
-# KnitFlow Architecture Guide
+# SDS garments Architecture Guide
 
-KnitFlow is designed specifically for a **T-shirt manufacturing company** that needs flexibility over rigid ERP lock-in.
+SDS garments is designed specifically for a **T-shirt manufacturing company** that needs flexibility over rigid ERP lock-in.
 
 ## 1. Flexible Core Principles
 

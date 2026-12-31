@@ -57,7 +57,7 @@ export const WorkflowSettingsView: React.FC<WorkflowSettingsViewProps> = ({
 
   const exportLotsCsv = () => {
     exportRowsToCsv(
-      `knitflow-lots-${new Date().toISOString().slice(0, 10)}.csv`,
+      `sds-garments-lots-${new Date().toISOString().slice(0, 10)}.csv`,
       [
         'Lot Code',
         'Style',

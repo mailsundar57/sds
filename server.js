@@ -12,7 +12,7 @@ const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 app.disable('x-powered-by');
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'knitflow', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'sds-garments', timestamp: new Date().toISOString() });
 });
 
 const distDir = path.join(__dirname, 'dist');
@@ -23,5 +23,5 @@ app.get('*', (_req, res) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log(`KnitFlow listening at http://localhost:${PORT}`);
+  console.log(`SDS garments listening at http://localhost:${PORT}`);
 });

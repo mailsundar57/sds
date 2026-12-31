@@ -1,4 +1,4 @@
-# KnitFlow — T-Shirt Manufacturing & Vendor Flow Manager
+# SDS garments — T-Shirt Manufacturing & Vendor Flow Manager
 
 A flexible, mobile-first web application for managing T-shirt manufacturing operations across internal factory departments and outside job-work vendors—supporting both **Yarn-start** and **Fabric-start** production lots, tracked in **kg**, **INR (₹)**, and **pieces**.
 

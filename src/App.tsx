@@ -543,9 +543,9 @@ export const App: React.FC = () => {
       {/* Desktop Left Sidebar */}
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand-lockup">
-          <div className="brand-mark">KF</div>
+          <div className="brand-mark">SDS</div>
           <div>
-            <div className="brand-title">KnitFlow</div>
+            <div className="brand-title">SDS garments</div>
             <div className="brand-sub">T-Shirt Ops Manager</div>
           </div>
         </div>
@@ -619,9 +619,9 @@ export const App: React.FC = () => {
             <div className="mobile-brand">
               <div
                 className="brand-mark"
-                style={{ width: '30px', height: '30px', fontSize: '12px' }}
+                style={{ width: '32px', height: '32px', fontSize: '10.5px' }}
               >
-                KF
+                SDS
               </div>
             </div>
             <h1 className="page-title">{TAB_TITLES[activeTab]}</h1>

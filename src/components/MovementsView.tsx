@@ -63,7 +63,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
 
   const handleExport = () => {
     exportRowsToCsv(
-      `knitflow-movements-${new Date().toISOString().slice(0, 10)}.csv`,
+      `sds-garments-movements-${new Date().toISOString().slice(0, 10)}.csv`,
       [
         'Date',
         'Challan',
