@@ -16,7 +16,9 @@
         "remainingKg": { "type": "number" },
         "rolls": { "type": "number" },
         "accessory1": { "type": "string", "maxLength": 120 },
+        "accessory1Qty": { "type": "number" },
         "accessory2": { "type": "string", "maxLength": 120 },
+        "accessory2Qty": { "type": "number" },
         "amountInr": { "type": "number" },
         "billId": { "type": "string", "maxLength": 60 },
         "hasPhoto": { "type": "boolean" },
@@ -28,7 +30,8 @@
       },
       "required": [
         "fabricSerialNo", "supplierName", "unit", "fabricType", "gsm", "color",
-        "receivedKg", "issuedKg", "remainingKg", "rolls", "accessory1", "accessory2",
+        "receivedKg", "issuedKg", "remainingKg", "rolls",
+        "accessory1", "accessory1Qty", "accessory2", "accessory2Qty",
         "amountInr", "billId", "hasPhoto", "receivedDate", "receivedByEmail",
         "notes", "createdAt", "updatedAt"
       ]

@@ -310,6 +310,50 @@ export async function createFabricRoll(
   }
 }
 
+export async function createFabricRollBatch(
+  rollsData: Omit<FabricRoll, 'id' | 'createdAt' | 'updatedAt'>[],
+  photoDataUrl?: string
+): Promise<string[]> {
+  if (rollsData.length === 0) return [];
+  const now = new Date().toISOString();
+  const hasPhoto = Boolean(photoDataUrl);
+  try {
+    const batch = writeBatch(db);
+    const createdIds: string[] = [];
+
+    rollsData.forEach((item) => {
+      const ref = doc(collection(db, 'fabric_rolls'));
+      createdIds.push(ref.id);
+      batch.set(ref, {
+        ...item,
+        hasPhoto,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    await batch.commit();
+
+    if (photoDataUrl && createdIds.length > 0) {
+      const photoBatch = writeBatch(db);
+      const uploader = rollsData[0].receivedByEmail;
+      createdIds.forEach((rollId) => {
+        photoBatch.set(doc(db, 'fabric_photos', rollId), {
+          fabricRollId: rollId,
+          dataUrl: photoDataUrl,
+          uploadedByEmail: uploader,
+          createdAt: now,
+        });
+      });
+      await photoBatch.commit();
+    }
+
+    return createdIds;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'fabric_rolls');
+  }
+}
+
 export async function getFabricPhoto(fabricRollId: string): Promise<string | null> {
   try {
     const snap = await getDoc(doc(db, 'fabric_photos', fabricRollId));

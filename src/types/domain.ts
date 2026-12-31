@@ -51,7 +51,9 @@ export interface FabricRoll {
   remainingKg: number;
   rolls: number;
   accessory1: string;
+  accessory1Qty: number;
   accessory2: string;
+  accessory2Qty: number;
   amountInr: number;
   billId: string;
   hasPhoto: boolean;
@@ -245,6 +247,43 @@ export const FACTORY_UNITS: FactoryUnit[] = [
   'Unit 2',
   'Unit 3',
   'Unit 4',
+];
+
+export const STANDARD_COLORS: string[] = [
+  'Navy Blue',
+  'Pure White',
+  'Jet Black',
+  'Heather Grey',
+  'Royal Blue',
+  'Bottle Green',
+  'Wine Maroon',
+  'Mustard Gold',
+  'Sage Olive',
+  'Crimson Red',
+];
+
+export const FABRIC_TYPES: string[] = [
+  '100% Cotton Single Jersey',
+  'Cotton Pique (Polo)',
+  'Cotton French Terry',
+  'Polyester Dot Knit (Dry-Fit)',
+  'Polyester Micro PP (Sports)',
+  'Polyester Honeycomb / Mesh',
+  'Polyester Interlock (Jersey)',
+  'Polyester Nirmal / Lycra Sports',
+  'Poly-Cotton Blend (60/40)',
+];
+
+export const STANDARD_GSMS: string[] = [
+  '130 GSM',
+  '140 GSM',
+  '160 GSM',
+  '180 GSM',
+  '200 GSM',
+  '220 GSM',
+  '240 GSM',
+  '260 GSM',
+  '280 GSM',
 ];
 
 export const MANAGER_EMAIL = 'mailsundar57@gmail.com';

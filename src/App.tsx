@@ -30,7 +30,7 @@ import {
 } from './lib/firebase';
 import {
   createCatalogBatchWithLots,
-  createFabricRoll,
+  createFabricRollBatch,
   deleteFabricRoll,
   deleteStaffAccess,
   deleteVendorRecord,
@@ -602,12 +602,14 @@ export const App: React.FC = () => {
                   defaultUnit={defaultUnit}
                   userEmail={(user?.email || MANAGER_EMAIL).toLowerCase()}
                   saving={saving}
-                  onCreateRoll={async (data, photo) =>
+                  onCreateRollBatch={async (items, photo) =>
                     withSave(
                       async () => {
-                        await createFabricRoll(data, photo);
+                        await createFabricRollBatch(items, photo);
                       },
-                      `Received ${data.fabricSerialNo} (${data.color} · ${data.receivedKg} kg)`
+                      items.length === 1
+                        ? `Received ${items[0].fabricSerialNo} (${items[0].color} · ${items[0].receivedKg} kg)`
+                        : `Received fabric batch: ${items.length} colors (${items.reduce((s, r) => s + r.receivedKg, 0).toLocaleString('en-IN')} kg)`
                     )
                   }
                   onDeleteRoll={async (roll) => {

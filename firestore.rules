@@ -142,14 +142,16 @@ service cloud.firestore {
       return data.keys().hasAll([
           'fabricSerialNo', 'supplierName', 'unit', 'fabricType', 'gsm',
           'color', 'receivedKg', 'issuedKg', 'remainingKg', 'rolls',
-          'accessory1', 'accessory2', 'amountInr', 'billId', 'hasPhoto',
-          'receivedDate', 'receivedByEmail', 'notes', 'createdAt', 'updatedAt'
+          'accessory1', 'accessory2',
+          'amountInr', 'billId', 'hasPhoto', 'receivedDate',
+          'receivedByEmail', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'fabricSerialNo', 'supplierName', 'unit', 'fabricType', 'gsm',
           'color', 'receivedKg', 'issuedKg', 'remainingKg', 'rolls',
-          'accessory1', 'accessory2', 'amountInr', 'billId', 'hasPhoto',
-          'receivedDate', 'receivedByEmail', 'notes', 'createdAt', 'updatedAt'
+          'accessory1', 'accessory1Qty', 'accessory2', 'accessory2Qty',
+          'amountInr', 'billId', 'hasPhoto', 'receivedDate',
+          'receivedByEmail', 'notes', 'createdAt', 'updatedAt'
         ])
         && isStringBounds(data.fabricSerialNo, 1, 40)
         && data.fabricSerialNo.matches('^[A-Za-z0-9_-]+$')
@@ -163,7 +165,9 @@ service cloud.firestore {
         && isNumberBounds(data.remainingKg, 0, 10000000)
         && isNumberBounds(data.rolls, 0, 100000)
         && isStringBounds(data.accessory1, 0, 120)
+        && (!('accessory1Qty' in data) || isNumberBounds(data.accessory1Qty, 0, 10000000))
         && isStringBounds(data.accessory2, 0, 120)
+        && (!('accessory2Qty' in data) || isNumberBounds(data.accessory2Qty, 0, 10000000))
         && isNumberBounds(data.amountInr, 0, 1000000000)
         && isStringBounds(data.billId, 0, 60)
         && data.hasPhoto is bool
@@ -349,6 +353,8 @@ service cloud.firestore {
     match /fabric_rolls/{rollId} {
       allow get, list: if isManager() || hasPrivilege('canFabric') || hasPrivilege('canCutting');
       allow create: if isValidFabricRoll(request.resource.data)
+        && 'accessory1Qty' in request.resource.data
+        && 'accessory2Qty' in request.resource.data
         && request.resource.data.receivedByEmail == callerEmail()
         && (
           isManager()
@@ -377,13 +383,24 @@ service cloud.firestore {
     }
 
     match /fabric_photos/{photoId} {
-      allow get: if isManager() || hasPrivilege('canFabric');
+      allow get: if isManager()
+        || (
+          hasPrivilege('canFabric')
+          && exists(/databases/$(database)/documents/fabric_rolls/$(photoId))
+          && matchesUnitScope(get(/databases/$(database)/documents/fabric_rolls/$(photoId)).data.unit)
+        );
       allow list, delete: if isManager();
       allow create: if isValidFabricPhoto(request.resource.data)
-        && (isManager() || hasPrivilege('canFabric'))
         && request.resource.data.uploadedByEmail == callerEmail()
         && request.resource.data.fabricRollId == photoId
-        && exists(/databases/$(database)/documents/fabric_rolls/$(photoId));
+        && exists(/databases/$(database)/documents/fabric_rolls/$(photoId))
+        && (
+          isManager()
+          || (
+            hasPrivilege('canFabric')
+            && matchesUnitScope(get(/databases/$(database)/documents/fabric_rolls/$(photoId)).data.unit)
+          )
+        );
       allow update: if isManager()
         && areImmutableFieldsUnchanged(['fabricRollId', 'uploadedByEmail', 'createdAt'])
         && isValidFabricPhoto(request.resource.data);
@@ -432,19 +449,35 @@ service cloud.firestore {
           || (
             hasPrivilege('canCutting')
             && matchesUnitScope(resource.data.cuttingUnit)
+            && resource.data.currentStage == 'cutting'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sizeS', 'sizeM', 'sizeL', 'sizeXL', 'sizeXXL', 'cutPieces', 'availablePieces', 'updatedAt'])
+            && request.resource.data.cutPieces == (
+              request.resource.data.sizeS
+              + request.resource.data.sizeM
+              + request.resource.data.sizeL
+              + request.resource.data.sizeXL
+              + request.resource.data.sizeXXL
+            )
+            && request.resource.data.availablePieces <= request.resource.data.cutPieces
           )
           || (
             hasPrivilege('canVendorOps')
             && matchesUnitScope(resource.data.cuttingUnit)
+            && resource.data.currentStage != 'dispatched'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStage', 'currentLocation', 'currentVendorId', 'currentVendorName', 'activeJobId', 'availablePieces', 'missingPieces', 'updatedAt'])
             && request.resource.data.currentStage in ['embroidery', 'printing', 'stitching', 'returned_unit']
+            && request.resource.data.missingPieces >= resource.data.missingPieces
+            && request.resource.data.availablePieces <= resource.data.cutPieces
           )
           || (
             hasPrivilege('canQcPacking')
             && matchesUnitScope(resource.data.cuttingUnit)
+            && resource.data.currentStage != 'dispatched'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adasPieces', 'availablePieces', 'packSize', 'packedBoxes', 'dispatchablePieces', 'loosePieces', 'currentStage', 'currentLocation', 'qcDate', 'dispatchDate', 'notes', 'updatedAt'])
             && request.resource.data.currentStage in ['qc', 'packing', 'dispatched']
+            && (request.resource.data.dispatchablePieces + request.resource.data.loosePieces) == request.resource.data.availablePieces
+            && request.resource.data.dispatchablePieces == (request.resource.data.packedBoxes * request.resource.data.packSize)
+            && (request.resource.data.adasPieces + request.resource.data.availablePieces) <= resource.data.cutPieces
           )
         );
       allow delete: if isManager();
@@ -480,7 +513,13 @@ service cloud.firestore {
               'transferredToVendorName', 'transferredToProcess', 'status',
               'debitStatus', 'debitAmountInr', 'notes', 'updatedAt'
             ])
-            && request.resource.data.debitStatus != 'settled'
+            && request.resource.data.status in ['transferred', 'received']
+            && request.resource.data.receivedPieces <= resource.data.givenPieces
+            && request.resource.data.missingPieces == (resource.data.givenPieces - request.resource.data.receivedPieces)
+            && (
+              (request.resource.data.missingPieces == 0 && request.resource.data.debitStatus == 'none' && request.resource.data.debitAmountInr == 0)
+              || (request.resource.data.missingPieces > 0 && request.resource.data.debitStatus == 'pending')
+            )
           )
         );
       allow delete: if isManager();
