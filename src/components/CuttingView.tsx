@@ -86,7 +86,6 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
 
   const [startLotNo, setStartLotNo] = useState(String(nextSuggestedLot));
   const [styleName, setStyleName] = useState('');
-  const [buyerName, setBuyerName] = useState('');
   const [cuttingUnit, setCuttingUnit] = useState<FactoryUnit>(defaultUnit);
   const [packSize, setPackSize] = useState('8');
   const [startDate, setStartDate] = useState(todayIsoDate());
@@ -102,7 +101,6 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
   const openNewCatalog = () => {
     setStartLotNo(String(nextSuggestedLot));
     setStyleName('');
-    setBuyerName('');
     setCuttingUnit(defaultUnit);
     setPackSize('8');
     setStartDate(todayIsoDate());
@@ -179,7 +177,7 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
   const handleSubmitBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     const startNum = Math.max(1, Math.round(Number(startLotNo) || 1001));
-    if (!styleName.trim() || !buyerName.trim() || rows.length === 0) return;
+    if (rows.length === 0) return;
 
     const colorEntries: CuttingColorEntry[] = [];
     for (const r of rows) {
@@ -200,7 +198,7 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
     await onCreateCatalogBatch({
       startLotNo: startNum,
       styleName,
-      buyerName,
+      buyerName: '',
       cuttingUnit,
       packSize: Math.max(1, Math.round(Number(packSize) || 8)),
       startDate,
@@ -256,7 +254,7 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
           <input
             type="search"
             className="search-input"
-            placeholder="Search catalog range (1001-1008), style, buyer, unit..."
+            placeholder="Search catalog range (1001-1008), style, unit..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -320,11 +318,13 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
                         {cat.packSize} pcs/box
                       </span>
                     </div>
-                    <h2 className="card-title" style={{ marginTop: '6px' }}>
-                      {cat.styleName}
-                    </h2>
-                    <p className="card-subtitle">
-                      {cat.buyerName} · {cat.fabricType} ({cat.gsm}) · Issued{' '}
+                    {cat.styleName?.trim() && (
+                      <h2 className="card-title" style={{ marginTop: '6px' }}>
+                        {cat.styleName}
+                      </h2>
+                    )}
+                    <p className="card-subtitle" style={{ marginTop: cat.styleName?.trim() ? undefined : '6px' }}>
+                      {cat.fabricType} ({cat.gsm}) · Issued{' '}
                       {formatKg(cat.totalIssuedKg)} → Cut{' '}
                       <strong>{formatPieces(totalCut)}</strong> ·{' '}
                       {formatShortDate(cat.startDate)}
@@ -463,25 +463,13 @@ export const CuttingView: React.FC<CuttingViewProps> = ({
                 </div>
 
                 <div className="field">
-                  <label htmlFor="ct-style">Catalog / Style Name *</label>
+                  <label htmlFor="ct-style">Style Name (Optional)</label>
                   <input
                     id="ct-style"
-                    required
                     maxLength={120}
                     value={styleName}
                     onChange={(e) => setStyleName(e.target.value)}
-                    placeholder="e.g. 180 GSM Classic Crew Neck"
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="ct-buyer">Buyer / Customer *</label>
-                  <input
-                    id="ct-buyer"
-                    required
-                    maxLength={100}
-                    value={buyerName}
-                    onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="e.g. MetroMart Wholesale"
+                    placeholder="Optional (e.g. Classic Crew Neck)"
                   />
                 </div>
 
