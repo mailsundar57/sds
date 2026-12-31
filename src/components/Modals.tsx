@@ -10,6 +10,7 @@ import {
 import {
   isCuttingStage,
   isFinishingOrDispatchStage,
+  isPostCuttingStage,
 } from '../services/analyticsService';
 import type {
   LocationType,
@@ -536,11 +537,19 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     [activeStages, stageId]
   );
 
+  const postCuttingLocked = useMemo(
+    () =>
+      Boolean(selectedStage && isPostCuttingStage(selectedStage, activeStages)),
+    [selectedStage, activeStages]
+  );
+
+  const effectiveUnit: TrackingUnit = postCuttingLocked ? 'pieces' : unit;
+
   const isFinishing =
-    unit === 'pieces' &&
+    effectiveUnit === 'pieces' &&
     Boolean(selectedStage && isFinishingOrDispatchStage(selectedStage.name));
   const isCut =
-    unit === 'pieces' &&
+    effectiveUnit === 'pieces' &&
     Boolean(selectedStage && isCuttingStage(selectedStage.name));
 
   // Auto-calculate full bundles + loose pieces for QC / Packing / Dispatch stages
@@ -558,7 +567,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     if (nextLot) {
       setBundleSize(String(nextLot.bundleSize || 10));
       const baseCount = nextLot.cutPieces || nextLot.targetPieces;
-      if (unit === 'pieces' && baseCount > 0) {
+      if (effectiveUnit === 'pieces' && baseCount > 0) {
         setReadyOrQtyInput(String(Math.max(0, baseCount - adasNum)));
       }
     }
@@ -568,7 +577,10 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     setStageId(nextStageId);
     const st = activeStages.find((s) => s.id === nextStageId);
     if (st) {
-      setUnit(st.unit);
+      const nextUnit: TrackingUnit = isPostCuttingStage(st, activeStages)
+        ? 'pieces'
+        : st.unit;
+      setUnit(nextUnit);
       if (st.defaultLocationType === 'vendor') {
         setDirection('outward_vendor');
         const matchedVendor = vendors.find((v) =>
@@ -585,7 +597,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
         setDirection('internal_run');
         setVendorId('');
       }
-      if (st.unit === 'pieces' && selectedLot) {
+      if (nextUnit === 'pieces' && selectedLot) {
         const baseCount = selectedLot.cutPieces || selectedLot.targetPieces;
         if (isFinishingOrDispatchStage(st.name) && baseCount > 0) {
           setReadyOrQtyInput(String(Math.max(0, baseCount - adasNum)));
@@ -614,7 +626,9 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     const vn = vendors.find((v) => v.id === nextVendorId);
     if (vn) {
       setRatePerUnitInr(String(vn.rateInr));
-      setUnit(vn.rateUnit);
+      if (!postCuttingLocked) {
+        setUnit(vn.rateUnit);
+      }
       setExpectedReturnDate(addDaysIso(activityDate, vn.leadTimeDays));
     }
   };
@@ -655,12 +669,13 @@ export const MovementModal: React.FC<MovementModalProps> = ({
         vendorName: isVendorMove ? vn?.name || 'Outside Vendor' : '',
         direction,
         challanNo: challanNo.trim().slice(0, 40),
-        unit,
+        unit: effectiveUnit,
         qtyProcessed: Math.max(0, effectiveQtyToSave),
-        rejectedQty: unit === 'pieces' ? adasNum : 0,
+        rejectedQty: effectiveUnit === 'pieces' ? adasNum : 0,
         looseQty: isFinishing ? bundleSplit.loosePieces : 0,
         bundleSize: safeBundleSize,
-        wastageQty: unit === 'kg' ? Math.max(0, Number(wastageQty) || 0) : 0,
+        wastageQty:
+          effectiveUnit === 'kg' ? Math.max(0, Number(wastageQty) || 0) : 0,
         ratePerUnitInr: Math.max(0, Number(ratePerUnitInr) || 0),
         totalCostInr: Math.max(0, totalCostInr),
         status: moveStatus,
@@ -756,11 +771,16 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                 value={stageId}
                 onChange={(e) => handleStageChange(e.target.value)}
               >
-                {activeStages.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.order}. {s.name} ({s.unit})
-                  </option>
-                ))}
+                {activeStages.map((s) => {
+                  const stageUnit = isPostCuttingStage(s, activeStages)
+                    ? 'pcs'
+                    : s.unit;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.order}. {s.name} ({stageUnit})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -816,7 +836,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                 id="mv-qty"
                 type="number"
                 min={0}
-                step={unit === 'kg' ? '0.5' : '1'}
+                step={effectiveUnit === 'kg' ? '0.5' : '1'}
                 required
                 value={readyOrQtyInput}
                 onChange={(e) => setReadyOrQtyInput(e.target.value)}
@@ -827,15 +847,23 @@ export const MovementModal: React.FC<MovementModalProps> = ({
               <label htmlFor="mv-unit">Unit</label>
               <select
                 id="mv-unit"
-                value={unit}
+                value={effectiveUnit}
+                disabled={postCuttingLocked}
                 onChange={(e) => setUnit(e.target.value as TrackingUnit)}
               >
                 <option value="pieces">Pieces (pcs)</option>
-                <option value="kg">Kilograms (kg)</option>
+                {!postCuttingLocked && (
+                  <option value="kg">Kilograms (kg)</option>
+                )}
               </select>
+              {postCuttingLocked && (
+                <span className="field-hint">
+                  Cutting &amp; post-cutting stages always track in pieces (pcs)
+                </span>
+              )}
             </div>
 
-            {unit === 'pieces' ? (
+            {effectiveUnit === 'pieces' ? (
               <>
                 <div className="field">
                   <label htmlFor="mv-adas">Adas Pieces (QC Rejects)</label>
@@ -936,7 +964,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
             )}
 
             <div className="field">
-              <label htmlFor="mv-rate">Rate (INR ₹ / {unit})</label>
+              <label htmlFor="mv-rate">Rate (INR ₹ / {effectiveUnit})</label>
               <input
                 id="mv-rate"
                 type="number"
@@ -1385,6 +1413,14 @@ export const StageModal: React.FC<StageModalProps> = ({
     String(initial?.expectedLossPct ?? 1.5)
   );
 
+  const requiresPieces = isPostCuttingStage({
+    name,
+    code,
+    order: initial?.order ?? nextOrder,
+    category,
+  });
+  const effectiveStageUnit: TrackingUnit = requiresPieces ? 'pieces' : unit;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedCode = (code || name.slice(0, 3))
@@ -1400,7 +1436,7 @@ export const StageModal: React.FC<StageModalProps> = ({
         order: initial?.order ?? nextOrder,
         category,
         defaultLocationType,
-        unit,
+        unit: effectiveStageUnit,
         expectedLossPct: Math.min(50, Math.max(0, Number(expectedLossPct) || 0)),
         isActive: initial?.isActive ?? true,
       },
@@ -1470,12 +1506,18 @@ export const StageModal: React.FC<StageModalProps> = ({
               <label htmlFor="st-unit">Tracking Unit</label>
               <select
                 id="st-unit"
-                value={unit}
+                value={effectiveStageUnit}
+                disabled={requiresPieces}
                 onChange={(e) => setUnit(e.target.value as TrackingUnit)}
               >
-                <option value="kg">Kilograms (kg)</option>
+                {!requiresPieces && <option value="kg">Kilograms (kg)</option>}
                 <option value="pieces">Pieces (pcs)</option>
               </select>
+              {requiresPieces && (
+                <span className="field-hint">
+                  Cutting &amp; downstream stages always track in pieces
+                </span>
+              )}
             </div>
             <div className="field">
               <label htmlFor="st-cat">Stage Category</label>

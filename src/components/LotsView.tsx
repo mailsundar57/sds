@@ -15,15 +15,18 @@ import {
   formatShortDate,
   isOverdue,
 } from '../lib/format';
+import { LotPipelineDiagram } from './LotPipelineDiagram';
 import type {
   LotStatus,
   MovementRecord,
   ProductionLot,
   StartSource,
+  WorkflowStage,
 } from '../types/domain';
 
 interface LotsViewProps {
   lots: ProductionLot[];
+  stages: WorkflowStage[];
   movements: MovementRecord[];
   onNewLot: () => void;
   onEditLot: (lot: ProductionLot) => void;
@@ -42,6 +45,7 @@ const STATUS_BADGE: Record<LotStatus, { label: string; cls: string }> = {
 
 export const LotsView: React.FC<LotsViewProps> = ({
   lots,
+  stages,
   movements,
   onNewLot,
   onEditLot,
@@ -360,12 +364,19 @@ export const LotsView: React.FC<LotsViewProps> = ({
                   <div
                     style={{
                       borderTop: '1px dashed var(--border-strong)',
-                      paddingTop: '10px',
+                      paddingTop: '12px',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '6px',
+                      gap: '10px',
                     }}
                   >
+                    <LotPipelineDiagram
+                      lot={lot}
+                      stages={stages}
+                      movements={movements}
+                      compact
+                    />
+
                     <div
                       style={{
                         fontSize: '12px',
@@ -433,7 +444,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
                         setExpandedLotId(isExpanded ? null : lot.id)
                       }
                     >
-                      {isExpanded ? 'Hide Trail' : `Trail (${lotMoves.length})`}
+                      {isExpanded ? 'Hide Flow' : `Flow (${lotMoves.length})`}
                     </button>
                     <button
                       type="button"

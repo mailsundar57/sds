@@ -32,6 +32,7 @@ import {
   buildTrendSeries,
   computeDashboardKpis,
 } from '../services/analyticsService';
+import { LotPipelineDiagram } from './LotPipelineDiagram';
 import type {
   AppTab,
   MaterialItem,
@@ -80,6 +81,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [chartMetric, setChartMetric] = useState<'pieces' | 'kg' | 'costInr'>(
     'pieces'
   );
+  const [selectedLotId, setSelectedLotId] = useState<string>('');
+
+  const selectedLot = useMemo(() => {
+    if (lots.length === 0) return null;
+    const found = lots.find((l) => l.id === selectedLotId);
+    if (found) return found;
+    return (
+      lots.find((l) => l.status !== 'dispatched') || lots[0]
+    );
+  }, [lots, selectedLotId]);
 
   const trendBuckets = useMemo(
     () => buildTrendSeries(movements, granularity),
@@ -547,6 +558,84 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      {/* Lot-Specific Pipeline Flow Diagram */}
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">Track Lot in Pipeline</h2>
+            <p className="card-subtitle">
+              Select a lot number to see its exact position from start to dispatch
+              (kg before Cutting → pieces from Cutting onward)
+            </p>
+          </div>
+          {lots.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <label
+                htmlFor="dashboard-lot-picker"
+                style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-secondary)' }}
+              >
+                Lot No:
+              </label>
+              <select
+                id="dashboard-lot-picker"
+                value={selectedLot?.id || ''}
+                onChange={(e) => setSelectedLotId(e.target.value)}
+                style={{
+                  minHeight: '38px',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-surface)',
+                  fontWeight: 700,
+                  fontSize: '13.5px',
+                }}
+              >
+                {lots.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.lotCode} — {l.styleName} ({l.currentStageName})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {lots.length > 1 && (
+          <div className="chip-row" style={{ marginBottom: '12px' }}>
+            {lots.slice(0, 8).map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                className={`chip mono ${selectedLot?.id === l.id ? 'active' : ''}`}
+                onClick={() => setSelectedLotId(l.id)}
+              >
+                {l.lotCode} · {l.currentStageName}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selectedLot ? (
+          <LotPipelineDiagram
+            lot={selectedLot}
+            stages={stages}
+            movements={movements}
+            onLogMoveForLot={onQuickLogMove}
+          />
+        ) : (
+          <div className="empty-state">
+            <span>Create a production lot to visualize its live pipeline flow.</span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={onQuickNewLot}
+            >
+              + New Lot
+            </button>
           </div>
         )}
       </section>

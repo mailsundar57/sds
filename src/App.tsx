@@ -760,6 +760,7 @@ export const App: React.FC = () => {
           {activeTab === 'lots' && (
             <LotsView
               lots={lots}
+              stages={stages}
               movements={movements}
               onNewLot={() => setLotModal({ open: true, editing: null })}
               onEditLot={(lot) => setLotModal({ open: true, editing: lot })}

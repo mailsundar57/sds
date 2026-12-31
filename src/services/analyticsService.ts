@@ -65,6 +65,34 @@ export function isFinishingOrDispatchStage(stageName: string): boolean {
   );
 }
 
+export function getCuttingOrder(stages: WorkflowStage[]): number {
+  const cut = stages.find(
+    (s) => s.code.toUpperCase() === 'CUT' || isCuttingStage(s.name)
+  );
+  return cut ? cut.order : 5;
+}
+
+export function isPostCuttingStage(
+  stage: Pick<WorkflowStage, 'name' | 'code' | 'order' | 'category'>,
+  allStages?: WorkflowStage[]
+): boolean {
+  if (stage.code.toUpperCase() === 'CUT' || isCuttingStage(stage.name)) {
+    return true;
+  }
+  if (
+    stage.category === 'production' ||
+    stage.category === 'value_add' ||
+    stage.category === 'finishing' ||
+    stage.category === 'dispatch'
+  ) {
+    return true;
+  }
+  if (allStages && allStages.length > 0) {
+    return stage.order >= getCuttingOrder(allStages);
+  }
+  return stage.order >= 5;
+}
+
 export function buildTrendSeries(
   movements: MovementRecord[],
   granularity: TrendGranularity
@@ -244,13 +272,19 @@ export function buildStageWip(
           l.currentStageId === stage.id ||
           l.currentStageName.toLowerCase() === stage.name.toLowerCase()
       );
+      const effectiveUnit = isPostCuttingStage(stage, stages)
+        ? 'pieces'
+        : stage.unit;
       return {
         stageName: stage.name,
         stageCode: stage.code,
         locationType: stage.defaultLocationType,
-        unit: stage.unit,
+        unit: effectiveUnit,
         lotCount: stageLots.length,
-        targetPieces: stageLots.reduce((acc, l) => acc + l.targetPieces, 0),
+        targetPieces: stageLots.reduce(
+          (acc, l) => acc + (l.cutPieces || l.targetPieces),
+          0
+        ),
         materialKg: stageLots.reduce(
           (acc, l) => acc + (l.actualMaterialKg || l.plannedMaterialKg),
           0
