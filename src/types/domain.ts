@@ -28,7 +28,12 @@ export type MovementDirection =
 
 export type MovementStatus = 'open' | 'completed';
 
-export type TrendGranularity = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type TrendGranularity =
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'quarterly'
+  | 'yearly';
 
 export interface WorkflowStage {
   id: string;
@@ -89,8 +94,12 @@ export interface ProductionLot {
   color: string;
   sizeBreakdown: string;
   targetPieces: number;
+  cutPieces: number;
   completedPieces: number;
-  rejectedPieces: number;
+  rejectedPieces: number; // Adas pieces (QC rejects)
+  bundleSize: number;
+  dispatchablePieces: number;
+  loosePieces: number;
   plannedMaterialKg: number;
   actualMaterialKg: number;
   wastageKg: number;
@@ -126,7 +135,9 @@ export interface MovementRecord {
   challanNo: string;
   unit: TrackingUnit;
   qtyProcessed: number;
-  rejectedQty: number;
+  rejectedQty: number; // Adas pieces
+  looseQty: number; // Loose pieces (< bundleSize)
+  bundleSize: number;
   wastageQty: number;
   ratePerUnitInr: number;
   totalCostInr: number;
@@ -140,10 +151,12 @@ export interface MovementRecord {
 export interface TrendBucket {
   key: string;
   label: string;
-  pieces: number;
+  cutPieces: number;
+  pieces: number; // Dispatchable / ready pieces
+  adasPieces: number;
+  loosePieces: number;
   kg: number;
   costInr: number;
-  rejectedQty: number;
   wastageKg: number;
   vendorMoves: number;
   internalMoves: number;

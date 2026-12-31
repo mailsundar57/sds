@@ -14,7 +14,9 @@ rules_version = '2';
 //   supplierName (string <= 120), notes (string <= 400), createdAt (string <= 40, immutable), updatedAt (string <= 40).
 // - Collection lots/{lotId}: ownerId (string <= 128, immutable), lotCode (string 1..40 ^[A-Za-z0-9_-]+$),
 //   styleName (string 1..120), buyerName (string 1..100), startSource (yarn|fabric), fabricSpec (string <= 120),
-//   color (string <= 60), sizeBreakdown (string <= 200), targetPieces/completedPieces/rejectedPieces (number >= 0),
+//   color (string <= 60), sizeBreakdown (string <= 200),
+//   targetPieces/cutPieces/completedPieces/rejectedPieces/dispatchablePieces (number 0..10000000),
+//   bundleSize (number 1..1000), loosePieces (number 0..1000000),
 //   plannedMaterialKg/actualMaterialKg/wastageKg (number >= 0), budgetCostInr/actualCostInr/sellingPricePerPieceInr (number >= 0),
 //   currentStageId (string <= 80), currentStageName (string 1..80), currentLocationType (internal|vendor),
 //   currentVendorId (string <= 80), currentVendorName (string <= 120), status (enum), priority (enum),
@@ -23,7 +25,8 @@ rules_version = '2';
 //   lotCode (string 1..40, immutable), styleName (string 1..120), stageId (string <= 80), stageName (string 1..80),
 //   locationType (internal|vendor), vendorId (string <= 80), vendorName (string <= 120),
 //   direction (internal_run|outward_vendor|inward_vendor), challanNo (string <= 40), unit (kg|pieces),
-//   qtyProcessed/rejectedQty/wastageQty/ratePerUnitInr/totalCostInr (number >= 0), status (open|completed),
+//   qtyProcessed/rejectedQty/wastageQty/ratePerUnitInr/totalCostInr (number >= 0),
+//   looseQty (number 0..1000000), bundleSize (number 1..1000), status (open|completed),
 //   activityDate (string 1..20), expectedReturnDate (string <= 20), notes (string <= 500), createdAt (string <= 40, immutable).
 //
 // Access Matrix:
@@ -48,7 +51,9 @@ service cloud.firestore {
     }
 
     function isCreatingOwnDoc() {
-      return isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+      return isAuthenticated()
+        && ('ownerId' in request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid;
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -143,22 +148,24 @@ service cloud.firestore {
       return data.keys().hasAll([
           'ownerId', 'lotCode', 'styleName', 'buyerName', 'startSource',
           'fabricSpec', 'color', 'sizeBreakdown', 'targetPieces',
-          'completedPieces', 'rejectedPieces', 'plannedMaterialKg',
-          'actualMaterialKg', 'wastageKg', 'budgetCostInr', 'actualCostInr',
-          'sellingPricePerPieceInr', 'currentStageId', 'currentStageName',
-          'currentLocationType', 'currentVendorId', 'currentVendorName',
-          'status', 'priority', 'startDate', 'dueDate', 'notes',
-          'createdAt', 'updatedAt'
+          'cutPieces', 'completedPieces', 'rejectedPieces',
+          'bundleSize', 'dispatchablePieces', 'loosePieces',
+          'plannedMaterialKg', 'actualMaterialKg', 'wastageKg',
+          'budgetCostInr', 'actualCostInr', 'sellingPricePerPieceInr',
+          'currentStageId', 'currentStageName', 'currentLocationType',
+          'currentVendorId', 'currentVendorName', 'status', 'priority',
+          'startDate', 'dueDate', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'lotCode', 'styleName', 'buyerName', 'startSource',
           'fabricSpec', 'color', 'sizeBreakdown', 'targetPieces',
-          'completedPieces', 'rejectedPieces', 'plannedMaterialKg',
-          'actualMaterialKg', 'wastageKg', 'budgetCostInr', 'actualCostInr',
-          'sellingPricePerPieceInr', 'currentStageId', 'currentStageName',
-          'currentLocationType', 'currentVendorId', 'currentVendorName',
-          'status', 'priority', 'startDate', 'dueDate', 'notes',
-          'createdAt', 'updatedAt'
+          'cutPieces', 'completedPieces', 'rejectedPieces',
+          'bundleSize', 'dispatchablePieces', 'loosePieces',
+          'plannedMaterialKg', 'actualMaterialKg', 'wastageKg',
+          'budgetCostInr', 'actualCostInr', 'sellingPricePerPieceInr',
+          'currentStageId', 'currentStageName', 'currentLocationType',
+          'currentVendorId', 'currentVendorName', 'status', 'priority',
+          'startDate', 'dueDate', 'notes', 'createdAt', 'updatedAt'
         ])
         && isStringBounds(data.ownerId, 1, 128)
         && isStringBounds(data.lotCode, 1, 40)
@@ -170,8 +177,12 @@ service cloud.firestore {
         && isStringBounds(data.color, 0, 60)
         && isStringBounds(data.sizeBreakdown, 0, 200)
         && isNumberBounds(data.targetPieces, 0, 10000000)
+        && isNumberBounds(data.cutPieces, 0, 10000000)
         && isNumberBounds(data.completedPieces, 0, 10000000)
         && isNumberBounds(data.rejectedPieces, 0, 10000000)
+        && isNumberBounds(data.bundleSize, 1, 1000)
+        && isNumberBounds(data.dispatchablePieces, 0, 10000000)
+        && isNumberBounds(data.loosePieces, 0, 1000000)
         && isNumberBounds(data.plannedMaterialKg, 0, 10000000)
         && isNumberBounds(data.actualMaterialKg, 0, 10000000)
         && isNumberBounds(data.wastageKg, 0, 10000000)
@@ -197,17 +208,17 @@ service cloud.firestore {
           'ownerId', 'lotId', 'lotCode', 'styleName', 'stageId',
           'stageName', 'locationType', 'vendorId', 'vendorName',
           'direction', 'challanNo', 'unit', 'qtyProcessed',
-          'rejectedQty', 'wastageQty', 'ratePerUnitInr', 'totalCostInr',
-          'status', 'activityDate', 'expectedReturnDate', 'notes',
-          'createdAt'
+          'rejectedQty', 'looseQty', 'bundleSize', 'wastageQty',
+          'ratePerUnitInr', 'totalCostInr', 'status', 'activityDate',
+          'expectedReturnDate', 'notes', 'createdAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'lotId', 'lotCode', 'styleName', 'stageId',
           'stageName', 'locationType', 'vendorId', 'vendorName',
           'direction', 'challanNo', 'unit', 'qtyProcessed',
-          'rejectedQty', 'wastageQty', 'ratePerUnitInr', 'totalCostInr',
-          'status', 'activityDate', 'expectedReturnDate', 'notes',
-          'createdAt'
+          'rejectedQty', 'looseQty', 'bundleSize', 'wastageQty',
+          'ratePerUnitInr', 'totalCostInr', 'status', 'activityDate',
+          'expectedReturnDate', 'notes', 'createdAt'
         ])
         && isStringBounds(data.ownerId, 1, 128)
         && isStringBounds(data.lotId, 1, 80)
@@ -223,6 +234,8 @@ service cloud.firestore {
         && data.unit in ['kg', 'pieces']
         && isNumberBounds(data.qtyProcessed, 0, 10000000)
         && isNumberBounds(data.rejectedQty, 0, 10000000)
+        && isNumberBounds(data.looseQty, 0, 1000000)
+        && isNumberBounds(data.bundleSize, 1, 1000)
         && isNumberBounds(data.wastageQty, 0, 10000000)
         && isNumberBounds(data.ratePerUnitInr, 0, 1000000)
         && isNumberBounds(data.totalCostInr, 0, 1000000000)

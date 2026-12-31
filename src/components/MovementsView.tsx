@@ -74,8 +74,10 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
         'Vendor',
         'Qty',
         'Unit',
-        'Rejected',
-        'Wastage',
+        'Bundle Size',
+        'Adas Pieces',
+        'Loose Pieces',
+        'Wastage (kg)',
         'Rate (INR)',
         'Total Cost (INR)',
         'Status',
@@ -91,7 +93,9 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
         m.vendorName || 'In-House',
         m.qtyProcessed,
         m.unit,
+        m.bundleSize || 10,
         m.rejectedQty,
+        m.looseQty || 0,
         m.wastageQty,
         m.ratePerUnitInr,
         m.totalCostInr,
@@ -159,7 +163,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
         <div className="card empty-state">
           <div style={{ fontWeight: 700 }}>No movement entries found</div>
           <div style={{ fontSize: '13.5px' }}>
-            Log an in-house production run or an outward/inward vendor challan.
+            Log a Cutting count, QC Adas / Loose split, or outside vendor challan.
           </div>
           <button
             type="button"
@@ -181,7 +185,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                     <th>Lot &amp; Stage</th>
                     <th>Flow &amp; Party</th>
                     <th>Quantity</th>
-                    <th>Rej / Waste</th>
+                    <th>Adas / Loose / Waste</th>
                     <th>Cost (INR)</th>
                     <th>Status</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
@@ -232,12 +236,27 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                         <td className="mono" style={{ fontWeight: 700 }}>
                           {formatQty(m.qtyProcessed, m.unit)}
                         </td>
-                        <td className="mono" style={{ fontSize: '12.5px' }}>
-                          {m.rejectedQty > 0
-                            ? `${m.rejectedQty} rej`
-                            : m.wastageQty > 0
-                            ? `${m.wastageQty} kg waste`
-                            : '—'}
+                        <td className="mono" style={{ fontSize: '12px' }}>
+                          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                            {m.rejectedQty > 0 && (
+                              <span className="badge badge-red">
+                                {m.rejectedQty} Adas
+                              </span>
+                            )}
+                            {(m.looseQty || 0) > 0 && (
+                              <span className="badge badge-amber">
+                                {m.looseQty} Loose
+                              </span>
+                            )}
+                            {m.wastageQty > 0 && (
+                              <span className="badge badge-neutral">
+                                {m.wastageQty} kg waste
+                              </span>
+                            )}
+                            {m.rejectedQty === 0 &&
+                              (m.looseQty || 0) === 0 &&
+                              m.wastageQty === 0 && <span>—</span>}
+                          </div>
                         </td>
                         <td className="mono" style={{ fontWeight: 700 }}>
                           {formatInr(m.totalCostInr)}
@@ -328,27 +347,24 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                       padding: '8px 10px',
                       borderRadius: '8px',
                       fontSize: '13px',
+                      flexWrap: 'wrap',
+                      gap: '6px',
                     }}
                   >
                     <strong className="mono">
                       {formatQty(m.qtyProcessed, m.unit)}
                     </strong>
+                    {m.rejectedQty > 0 && (
+                      <span className="badge badge-red mono">
+                        {m.rejectedQty} Adas
+                      </span>
+                    )}
+                    {(m.looseQty || 0) > 0 && (
+                      <span className="badge badge-amber mono">
+                        {m.looseQty} Loose
+                      </span>
+                    )}
                     <span className="mono">{formatInr(m.totalCostInr)}</span>
-                    <span
-                      className={`badge ${
-                        m.status === 'open'
-                          ? overdue
-                            ? 'badge-red'
-                            : 'badge-amber'
-                          : 'badge-green'
-                      }`}
-                    >
-                      {m.status === 'open'
-                        ? overdue
-                          ? 'Overdue'
-                          : 'Open'
-                        : 'Closed'}
-                    </span>
                   </div>
 
                   {m.notes && (

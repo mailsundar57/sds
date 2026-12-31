@@ -1,6 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { addDaysIso, formatInr, todayIsoDate } from '../lib/format';
+import {
+  addDaysIso,
+  computeBundleSplit,
+  formatInr,
+  formatPieces,
+  todayIsoDate,
+} from '../lib/format';
+import {
+  isCuttingStage,
+  isFinishingOrDispatchStage,
+} from '../services/analyticsService';
 import type {
   LocationType,
   LotPriority,
@@ -45,7 +55,7 @@ export const LotModal: React.FC<LotModalProps> = ({
     .sort((a, b) => a.order - b.order);
 
   const [lotCode, setLotCode] = useState(
-    initial?.lotCode || `LOT-${Math.floor(2620 + Math.random() * 350)}`
+    initial?.lotCode || `LOT-${Math.floor(2625 + Math.random() * 350)}`
   );
   const [styleName, setStyleName] = useState(initial?.styleName || '');
   const [buyerName, setBuyerName] = useState(initial?.buyerName || '');
@@ -57,19 +67,23 @@ export const LotModal: React.FC<LotModalProps> = ({
   );
   const [color, setColor] = useState(initial?.color || '');
   const [sizeBreakdown, setSizeBreakdown] = useState(
-    initial?.sizeBreakdown || 'S:150 · M:350 · L:350 · XL:150'
+    initial?.sizeBreakdown || 'S:800 · M:1700 · L:1700 · XL:800'
   );
   const [targetPieces, setTargetPieces] = useState(
-    String(initial?.targetPieces ?? 1000)
+    String(initial?.targetPieces ?? 5000)
+  );
+  const [cutPieces, setCutPieces] = useState(String(initial?.cutPieces ?? 0));
+  const [bundleSize, setBundleSize] = useState(
+    String(initial?.bundleSize ?? 10)
   );
   const [plannedMaterialKg, setPlannedMaterialKg] = useState(
-    String(initial?.plannedMaterialKg ?? 260)
+    String(initial?.plannedMaterialKg ?? 1250)
   );
   const [budgetCostInr, setBudgetCostInr] = useState(
-    String(initial?.budgetCostInr ?? 185000)
+    String(initial?.budgetCostInr ?? 920000)
   );
   const [sellingPricePerPieceInr, setSellingPricePerPieceInr] = useState(
-    String(initial?.sellingPricePerPieceInr ?? 260)
+    String(initial?.sellingPricePerPieceInr ?? 255)
   );
   const [currentStageId, setCurrentStageId] = useState(
     initial?.currentStageId || ''
@@ -122,6 +136,9 @@ export const LotModal: React.FC<LotModalProps> = ({
     const locType: LocationType = chosenVendor
       ? 'vendor'
       : chosenStage?.defaultLocationType || 'internal';
+    const safeBundleSize = Math.min(1000, Math.max(1, Number(bundleSize) || 10));
+    const existingCompleted = initial?.completedPieces ?? 0;
+    const split = computeBundleSplit(existingCompleted, safeBundleSize);
 
     onSave(
       {
@@ -133,8 +150,13 @@ export const LotModal: React.FC<LotModalProps> = ({
         color: color.trim().slice(0, 60),
         sizeBreakdown: sizeBreakdown.trim().slice(0, 200),
         targetPieces: Math.max(0, Number(targetPieces) || 0),
-        completedPieces: initial?.completedPieces ?? 0,
+        cutPieces: Math.max(0, Number(cutPieces) || 0),
+        completedPieces: existingCompleted,
         rejectedPieces: initial?.rejectedPieces ?? 0,
+        bundleSize: safeBundleSize,
+        dispatchablePieces:
+          initial?.dispatchablePieces ?? split.dispatchablePieces,
+        loosePieces: initial?.loosePieces ?? split.loosePieces,
         plannedMaterialKg: Math.max(0, Number(plannedMaterialKg) || 0),
         actualMaterialKg: initial?.actualMaterialKg ?? 0,
         wastageKg: initial?.wastageKg ?? 0,
@@ -211,7 +233,7 @@ export const LotModal: React.FC<LotModalProps> = ({
                 maxLength={40}
                 value={lotCode}
                 onChange={(e) => setLotCode(e.target.value)}
-                placeholder="LOT-2620"
+                placeholder="LOT-2625"
               />
             </div>
             <div className="field">
@@ -267,6 +289,31 @@ export const LotModal: React.FC<LotModalProps> = ({
                 value={targetPieces}
                 onChange={(e) => setTargetPieces(e.target.value)}
               />
+            </div>
+            <div className="field">
+              <label htmlFor="lot-cut-pcs">Cut Pieces (if already cut)</label>
+              <input
+                id="lot-cut-pcs"
+                type="number"
+                min={0}
+                value={cutPieces}
+                onChange={(e) => setCutPieces(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="lot-bundle-size">Bundle Packing Size (pcs)</label>
+              <input
+                id="lot-bundle-size"
+                type="number"
+                min={1}
+                max={1000}
+                value={bundleSize}
+                onChange={(e) => setBundleSize(e.target.value)}
+              />
+              <span className="field-hint">
+                Default 10 pcs/bundle (leftovers auto-counted as Loose)
+              </span>
             </div>
             <div className="field">
               <label htmlFor="lot-planned-kg">Planned Yarn/Fabric (kg)</label>
@@ -443,27 +490,79 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     .filter((s) => s.isActive)
     .sort((a, b) => a.order - b.order);
 
-  const [lotId, setLotId] = useState(
-    preselectedLot?.id || lots[0]?.id || ''
+  const defaultLot = preselectedLot || lots[0] || null;
+  const defaultStage =
+    activeStages.find((s) => s.id === preselectedLot?.currentStageId) ||
+    activeStages.find((s) => s.code === 'QCK' || s.code === 'PCK') ||
+    activeStages[0];
+
+  const [lotId, setLotId] = useState(defaultLot?.id || '');
+  const [stageId, setStageId] = useState(defaultStage?.id || '');
+  const [direction, setDirection] = useState<MovementDirection>(
+    defaultStage?.defaultLocationType === 'vendor'
+      ? 'outward_vendor'
+      : 'internal_run'
   );
-  const [stageId, setStageId] = useState(
-    preselectedLot?.currentStageId || activeStages[0]?.id || ''
-  );
-  const [direction, setDirection] = useState<MovementDirection>('internal_run');
   const [vendorId, setVendorId] = useState('');
   const [challanNo, setChallanNo] = useState(
-    `DC-${Math.floor(26100 + Math.random() * 800)}`
+    `LOG-${Math.floor(26200 + Math.random() * 750)}`
   );
-  const [unit, setUnit] = useState<TrackingUnit>('pieces');
-  const [qtyProcessed, setQtyProcessed] = useState('500');
-  const [rejectedQty, setRejectedQty] = useState('0');
+  const [unit, setUnit] = useState<TrackingUnit>(
+    defaultStage?.unit || 'pieces'
+  );
+  const [readyOrQtyInput, setReadyOrQtyInput] = useState(
+    String(
+      defaultLot?.cutPieces || defaultLot?.targetPieces || 5000
+    )
+  );
+  const [adasQty, setAdasQty] = useState('0');
+  const [bundleSize, setBundleSize] = useState(
+    String(defaultLot?.bundleSize || 10)
+  );
   const [wastageQty, setWastageQty] = useState('0');
-  const [ratePerUnitInr, setRatePerUnitInr] = useState('24');
+  const [ratePerUnitInr, setRatePerUnitInr] = useState('12');
   const [activityDate, setActivityDate] = useState(today);
   const [expectedReturnDate, setExpectedReturnDate] = useState(
     addDaysIso(today, 3)
   );
   const [notes, setNotes] = useState('');
+
+  const selectedLot = useMemo(
+    () => lots.find((l) => l.id === lotId) || null,
+    [lots, lotId]
+  );
+  const selectedStage = useMemo(
+    () => activeStages.find((s) => s.id === stageId) || null,
+    [activeStages, stageId]
+  );
+
+  const isFinishing =
+    unit === 'pieces' &&
+    Boolean(selectedStage && isFinishingOrDispatchStage(selectedStage.name));
+  const isCut =
+    unit === 'pieces' &&
+    Boolean(selectedStage && isCuttingStage(selectedStage.name));
+
+  // Auto-calculate full bundles + loose pieces for QC / Packing / Dispatch stages
+  const safeBundleSize = Math.min(1000, Math.max(1, Number(bundleSize) || 10));
+  const readyNum = Math.max(0, Number(readyOrQtyInput) || 0);
+  const adasNum = Math.max(0, Number(adasQty) || 0);
+  const bundleSplit = useMemo(
+    () => computeBundleSplit(readyNum, safeBundleSize),
+    [readyNum, safeBundleSize]
+  );
+
+  const handleLotChange = (nextLotId: string) => {
+    setLotId(nextLotId);
+    const nextLot = lots.find((l) => l.id === nextLotId);
+    if (nextLot) {
+      setBundleSize(String(nextLot.bundleSize || 10));
+      const baseCount = nextLot.cutPieces || nextLot.targetPieces;
+      if (unit === 'pieces' && baseCount > 0) {
+        setReadyOrQtyInput(String(Math.max(0, baseCount - adasNum)));
+      }
+    }
+  };
 
   const handleStageChange = (nextStageId: string) => {
     setStageId(nextStageId);
@@ -478,11 +577,34 @@ export const MovementModal: React.FC<MovementModalProps> = ({
         if (matchedVendor) {
           setVendorId(matchedVendor.id);
           setRatePerUnitInr(String(matchedVendor.rateInr));
-          setExpectedReturnDate(addDaysIso(activityDate, matchedVendor.leadTimeDays));
+          setExpectedReturnDate(
+            addDaysIso(activityDate, matchedVendor.leadTimeDays)
+          );
         }
       } else {
         setDirection('internal_run');
         setVendorId('');
+      }
+      if (st.unit === 'pieces' && selectedLot) {
+        const baseCount = selectedLot.cutPieces || selectedLot.targetPieces;
+        if (isFinishingOrDispatchStage(st.name) && baseCount > 0) {
+          setReadyOrQtyInput(String(Math.max(0, baseCount - adasNum)));
+        } else if (baseCount > 0) {
+          setReadyOrQtyInput(String(baseCount));
+          setAdasQty('0');
+        }
+      }
+    }
+  };
+
+  // When typing Adas pieces on QC/Packing/Dispatch, auto-update Ready pieces from Cut Pieces!
+  const handleAdasChange = (val: string) => {
+    setAdasQty(val);
+    if (isFinishing && selectedLot) {
+      const cutBase = selectedLot.cutPieces || selectedLot.targetPieces;
+      if (cutBase > 0) {
+        const nextAdas = Math.max(0, Number(val) || 0);
+        setReadyOrQtyInput(String(Math.max(0, cutBase - nextAdas)));
       }
     }
   };
@@ -497,8 +619,12 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     }
   };
 
+  const effectiveQtyToSave = isFinishing
+    ? bundleSplit.dispatchablePieces
+    : readyNum;
+
   const totalCostInr = Math.round(
-    (Number(qtyProcessed) || 0) * (Number(ratePerUnitInr) || 0)
+    effectiveQtyToSave * (Number(ratePerUnitInr) || 0)
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -511,6 +637,11 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     const isVendorMove = direction !== 'internal_run';
     const moveStatus: MovementStatus =
       direction === 'outward_vendor' ? 'open' : 'completed';
+
+    const autoSummaryNote =
+      !notes.trim() && isFinishing
+        ? `${readyNum} ready (${adasNum} Adas) → ${bundleSplit.bundles} bundles × ${safeBundleSize} (${bundleSplit.dispatchablePieces} pcs) + ${bundleSplit.loosePieces} loose.`
+        : notes.trim();
 
     onSave(
       {
@@ -525,16 +656,18 @@ export const MovementModal: React.FC<MovementModalProps> = ({
         direction,
         challanNo: challanNo.trim().slice(0, 40),
         unit,
-        qtyProcessed: Math.max(0, Number(qtyProcessed) || 0),
-        rejectedQty: Math.max(0, Number(rejectedQty) || 0),
-        wastageQty: Math.max(0, Number(wastageQty) || 0),
+        qtyProcessed: Math.max(0, effectiveQtyToSave),
+        rejectedQty: unit === 'pieces' ? adasNum : 0,
+        looseQty: isFinishing ? bundleSplit.loosePieces : 0,
+        bundleSize: safeBundleSize,
+        wastageQty: unit === 'kg' ? Math.max(0, Number(wastageQty) || 0) : 0,
         ratePerUnitInr: Math.max(0, Number(ratePerUnitInr) || 0),
         totalCostInr: Math.max(0, totalCostInr),
         status: moveStatus,
         activityDate,
         expectedReturnDate:
           direction === 'outward_vendor' ? expectedReturnDate : '',
-        notes: notes.trim().slice(0, 500),
+        notes: autoSummaryNote.slice(0, 500),
       },
       lot
     );
@@ -544,7 +677,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <form className="modal-sheet" onSubmit={handleSubmit}>
         <div className="modal-header">
-          <h2 className="modal-title">Log Movement / Vendor Challan</h2>
+          <h2 className="modal-title">Log Cut, QC / Adas, or Vendor Move</h2>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
@@ -599,7 +732,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                 id="mv-lot"
                 required
                 value={lotId}
-                onChange={(e) => setLotId(e.target.value)}
+                onChange={(e) => handleLotChange(e.target.value)}
               >
                 {lots.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -607,6 +740,12 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                   </option>
                 ))}
               </select>
+              {selectedLot && (
+                <span className="field-hint mono">
+                  Cut: {formatPieces(selectedLot.cutPieces || 0)} · Target:{' '}
+                  {formatPieces(selectedLot.targetPieces)}
+                </span>
+              )}
             </div>
 
             <div className="field">
@@ -666,15 +805,21 @@ export const MovementModal: React.FC<MovementModalProps> = ({
             </div>
 
             <div className="field">
-              <label htmlFor="mv-qty">Quantity *</label>
+              <label htmlFor="mv-qty">
+                {isCut
+                  ? 'Pieces Got After Cutting *'
+                  : isFinishing
+                  ? 'Ready Pieces (Before Bundles) *'
+                  : 'Quantity *'}
+              </label>
               <input
                 id="mv-qty"
                 type="number"
                 min={0}
-                step="0.5"
+                step={unit === 'kg' ? '0.5' : '1'}
                 required
-                value={qtyProcessed}
-                onChange={(e) => setQtyProcessed(e.target.value)}
+                value={readyOrQtyInput}
+                onChange={(e) => setReadyOrQtyInput(e.target.value)}
               />
             </div>
 
@@ -689,6 +834,106 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                 <option value="kg">Kilograms (kg)</option>
               </select>
             </div>
+
+            {unit === 'pieces' ? (
+              <>
+                <div className="field">
+                  <label htmlFor="mv-adas">Adas Pieces (QC Rejects)</label>
+                  <input
+                    id="mv-adas"
+                    type="number"
+                    min={0}
+                    value={adasQty}
+                    onChange={(e) => handleAdasChange(e.target.value)}
+                  />
+                  {isFinishing && selectedLot && (selectedLot.cutPieces || selectedLot.targetPieces) > 0 && (
+                    <span className="field-hint">
+                      Auto-subtracts from{' '}
+                      {(selectedLot.cutPieces || selectedLot.targetPieces).toLocaleString('en-IN')}{' '}
+                      cut pcs
+                    </span>
+                  )}
+                </div>
+
+                {isFinishing && (
+                  <div className="field">
+                    <label htmlFor="mv-bundle">Bundle Size (pcs/bundle)</label>
+                    <input
+                      id="mv-bundle"
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={bundleSize}
+                      onChange={(e) => setBundleSize(e.target.value)}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="field">
+                <label htmlFor="mv-waste">Process Loss / Waste (kg)</label>
+                <input
+                  id="mv-waste"
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={wastageQty}
+                  onChange={(e) => setWastageQty(e.target.value)}
+                />
+              </div>
+            )}
+
+            {/* Live SDS Garments Bundle + Loose Auto-Calculation Preview */}
+            {isFinishing && (
+              <div className="field full">
+                <div className="calc-preview">
+                  <div>
+                    <div className="lot-metric-label">Dispatchable Bundles</div>
+                    <div
+                      className="mono"
+                      style={{
+                        fontWeight: 800,
+                        fontSize: '15px',
+                        color: 'var(--status-green)',
+                      }}
+                    >
+                      {formatPieces(bundleSplit.dispatchablePieces)}
+                    </div>
+                    <div className="field-hint">
+                      {bundleSplit.bundles} bundles × {safeBundleSize} pcs
+                    </div>
+                  </div>
+                  <div>
+                    <div className="lot-metric-label">Loose Pieces</div>
+                    <div
+                      className="mono"
+                      style={{
+                        fontWeight: 800,
+                        fontSize: '15px',
+                        color: 'var(--status-amber)',
+                      }}
+                    >
+                      {formatPieces(bundleSplit.loosePieces)}
+                    </div>
+                    <div className="field-hint">Remainder &lt; {safeBundleSize} pcs</div>
+                  </div>
+                  <div>
+                    <div className="lot-metric-label">Adas Pieces</div>
+                    <div
+                      className="mono"
+                      style={{
+                        fontWeight: 800,
+                        fontSize: '15px',
+                        color: 'var(--status-red)',
+                      }}
+                    >
+                      {formatPieces(adasNum)}
+                    </div>
+                    <div className="field-hint">QC rejected</div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="field">
               <label htmlFor="mv-rate">Rate (INR ₹ / {unit})</label>
@@ -705,26 +950,8 @@ export const MovementModal: React.FC<MovementModalProps> = ({
               </span>
             </div>
 
-            <div className="field">
-              <label htmlFor="mv-loss">
-                {unit === 'pieces' ? 'Rejected (pcs)' : 'Process Loss / Waste (kg)'}
-              </label>
-              <input
-                id="mv-loss"
-                type="number"
-                min={0}
-                step="0.5"
-                value={unit === 'pieces' ? rejectedQty : wastageQty}
-                onChange={(e) =>
-                  unit === 'pieces'
-                    ? setRejectedQty(e.target.value)
-                    : setWastageQty(e.target.value)
-                }
-              />
-            </div>
-
             {direction === 'outward_vendor' && (
-              <div className="field full">
+              <div className="field">
                 <label htmlFor="mv-return">Expected Return Date</label>
                 <input
                   id="mv-return"
@@ -742,7 +969,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                 maxLength={500}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Shade batch, shrinkage %, line number, or transport info..."
+                placeholder="Optional remarks (auto-summarizes bundle & loose split if left blank)..."
               />
             </div>
           </div>

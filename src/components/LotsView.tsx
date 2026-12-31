@@ -289,25 +289,34 @@ export const LotsView: React.FC<LotsViewProps> = ({
                   </span>
                 </div>
 
-                {/* Quantitative Metrics (pcs, kg, INR) */}
+                {/* Quantitative Metrics (Cut, Dispatchable, Adas & Loose) */}
                 <div className="lot-metrics">
                   <div>
-                    <div className="lot-metric-label">Target / Done</div>
+                    <div className="lot-metric-label">Cut / Target</div>
                     <div className="lot-metric-val tabular">
-                      {lot.completedPieces.toLocaleString('en-IN')}/
+                      {(lot.cutPieces || 0).toLocaleString('en-IN')}/
                       {lot.targetPieces.toLocaleString('en-IN')}
                     </div>
                   </div>
                   <div>
-                    <div className="lot-metric-label">Material (kg)</div>
+                    <div className="lot-metric-label">Dispatchable</div>
                     <div className="lot-metric-val tabular">
-                      {formatKg(lot.actualMaterialKg || lot.plannedMaterialKg)}
+                      {(lot.dispatchablePieces || 0).toLocaleString('en-IN')}{' '}
+                      <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--text-secondary)' }}>
+                        ({Math.floor((lot.dispatchablePieces || 0) / (lot.bundleSize || 10))}×{lot.bundleSize || 10})
+                      </span>
                     </div>
                   </div>
                   <div>
-                    <div className="lot-metric-label">Spent (INR)</div>
+                    <div className="lot-metric-label">Adas / Loose</div>
                     <div className="lot-metric-val tabular">
-                      {formatInr(lot.actualCostInr)}
+                      <span style={{ color: lot.rejectedPieces > 0 ? 'var(--status-red)' : undefined }}>
+                        {lot.rejectedPieces}
+                      </span>
+                      {' / '}
+                      <span style={{ color: lot.loosePieces > 0 ? 'var(--status-amber)' : undefined }}>
+                        {lot.loosePieces}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -320,15 +329,17 @@ export const LotsView: React.FC<LotsViewProps> = ({
                       fontSize: '11.5px',
                       color: 'var(--text-secondary)',
                       marginBottom: '5px',
+                      gap: '8px',
+                      flexWrap: 'wrap',
                     }}
                   >
                     <span>
-                      Cost {formatInr(costPerPiece)}/pc vs Sale{' '}
-                      {formatInr(lot.sellingPricePerPieceInr)}/pc
+                      Material {formatKg(lot.actualMaterialKg || lot.plannedMaterialKg)} · Spent{' '}
+                      {formatInr(lot.actualCostInr)} ({formatInr(costPerPiece)}/pc)
                     </span>
                     <span className="tabular">
-                      Rej {formatPieces(lot.rejectedPieces)} · Waste{' '}
-                      {formatKg(lot.wastageKg)}
+                      Adas {formatPieces(lot.rejectedPieces)} · Loose{' '}
+                      {formatPieces(lot.loosePieces)}
                     </span>
                   </div>
                   <div className="progress-bar">

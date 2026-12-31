@@ -41,6 +41,30 @@ function getMonthKey(iso: string): { key: string; label: string } {
   return { key, label };
 }
 
+function getQuarterKey(iso: string): { key: string; label: string } {
+  const dt = parseUtcDate(iso);
+  const year = dt.getUTCFullYear();
+  const quarter = Math.floor(dt.getUTCMonth() / 3) + 1;
+  const key = `${year}-Q${quarter}`;
+  const label = `Q${quarter} '${String(year).slice(-2)}`;
+  return { key, label };
+}
+
+export function isCuttingStage(stageName: string): boolean {
+  return stageName.toLowerCase().includes('cut');
+}
+
+export function isFinishingOrDispatchStage(stageName: string): boolean {
+  const s = stageName.toLowerCase();
+  return (
+    s.includes('qc') ||
+    s.includes('check') ||
+    s.includes('pack') ||
+    s.includes('iron') ||
+    s.includes('dispatch')
+  );
+}
+
 export function buildTrendSeries(
   movements: MovementRecord[],
   granularity: TrendGranularity
@@ -54,10 +78,12 @@ export function buildTrendSeries(
       existing = {
         key,
         label,
+        cutPieces: 0,
         pieces: 0,
+        adasPieces: 0,
+        loosePieces: 0,
         kg: 0,
         costInr: 0,
-        rejectedQty: 0,
         wastageKg: 0,
         vendorMoves: 0,
         internalMoves: 0,
@@ -94,6 +120,18 @@ export function buildTrendSeries(
       const { key, label } = getMonthKey(iso);
       ensure(key, label);
     }
+  } else if (granularity === 'quarterly') {
+    const nowDt = parseUtcDate(today);
+    const curYear = nowDt.getUTCFullYear();
+    const curQ = Math.floor(nowDt.getUTCMonth() / 3); // 0..3
+    for (let qOffset = 7; qOffset >= 0; qOffset--) {
+      const totalQ = curYear * 4 + curQ - qOffset;
+      const y = Math.floor(totalQ / 4);
+      const qIndex = ((totalQ % 4) + 4) % 4;
+      const key = `${y}-Q${qIndex + 1}`;
+      const label = `Q${qIndex + 1} '${String(y).slice(-2)}`;
+      ensure(key, label);
+    }
   } else {
     const currentYear = parseUtcDate(today).getUTCFullYear();
     for (let y = currentYear - 2; y <= currentYear; y++) {
@@ -110,6 +148,8 @@ export function buildTrendSeries(
       bucketKey = getIsoWeekKey(mv.activityDate).key;
     } else if (granularity === 'monthly') {
       bucketKey = mv.activityDate.slice(0, 7);
+    } else if (granularity === 'quarterly') {
+      bucketKey = getQuarterKey(mv.activityDate).key;
     } else {
       bucketKey = mv.activityDate.slice(0, 4);
       if (!buckets.has(bucketKey)) {
@@ -121,13 +161,18 @@ export function buildTrendSeries(
     if (!bucket) continue;
 
     if (mv.unit === 'pieces') {
-      bucket.pieces += mv.qtyProcessed;
-      bucket.rejectedQty += mv.rejectedQty;
+      if (isCuttingStage(mv.stageName)) {
+        bucket.cutPieces += mv.qtyProcessed;
+      } else {
+        bucket.pieces += mv.qtyProcessed;
+      }
+      bucket.adasPieces += mv.rejectedQty || 0;
+      bucket.loosePieces += mv.looseQty || 0;
     } else {
       bucket.kg += mv.qtyProcessed;
-      bucket.wastageKg += mv.wastageQty;
+      bucket.wastageKg += mv.wastageQty || 0;
     }
-    bucket.costInr += mv.totalCostInr;
+    bucket.costInr += mv.totalCostInr || 0;
     if (mv.locationType === 'vendor') {
       bucket.vendorMoves += 1;
     } else {
@@ -162,11 +207,13 @@ export function buildVendorSummaries(
 
     const totalProcessed = vMoves.reduce((acc, m) => acc + m.qtyProcessed, 0);
     const totalLoss = vMoves.reduce(
-      (acc, m) => acc + m.rejectedQty + m.wastageQty,
+      (acc, m) => acc + (m.rejectedQty || 0) + (m.wastageQty || 0),
       0
     );
     const avgRejectionPct =
-      totalProcessed > 0 ? Number(((totalLoss / totalProcessed) * 100).toFixed(1)) : 0;
+      totalProcessed > 0
+        ? Number(((totalLoss / totalProcessed) * 100).toFixed(1))
+        : 0;
 
     return {
       vendor,
@@ -228,19 +275,43 @@ export function computeDashboardKpis(
     (l) => l.status !== 'at_vendor' && l.currentLocationType === 'internal'
   );
 
+  const periodCutPieces = trendBuckets.reduce((sum, b) => sum + b.cutPieces, 0);
   const periodPieces = trendBuckets.reduce((sum, b) => sum + b.pieces, 0);
+  const periodAdasPieces = trendBuckets.reduce(
+    (sum, b) => sum + b.adasPieces,
+    0
+  );
+  const periodLoosePieces = trendBuckets.reduce(
+    (sum, b) => sum + b.loosePieces,
+    0
+  );
   const periodKg = trendBuckets.reduce((sum, b) => sum + b.kg, 0);
   const periodCostInr = trendBuckets.reduce((sum, b) => sum + b.costInr, 0);
-  const periodRejected = trendBuckets.reduce((sum, b) => sum + b.rejectedQty, 0);
   const periodWastageKg = trendBuckets.reduce((sum, b) => sum + b.wastageKg, 0);
 
-  const rejectionRatePct =
-    periodPieces > 0
-      ? Number(((periodRejected / (periodPieces + periodRejected)) * 100).toFixed(1))
+  const denomForAdas =
+    periodCutPieces > 0
+      ? periodCutPieces
+      : periodPieces + periodAdasPieces + periodLoosePieces;
+
+  const adasRatePct =
+    denomForAdas > 0
+      ? Number(((periodAdasPieces / denomForAdas) * 100).toFixed(2))
       : 0;
+
+  const periodBundles = Math.floor(periodPieces / 10);
 
   const avgCostPerPiece =
     periodPieces > 0 ? Math.round(periodCostInr / periodPieces) : 0;
+
+  const cumulativeLooseStock = lots.reduce(
+    (sum, l) => sum + (l.loosePieces || 0),
+    0
+  );
+  const cumulativeAdasStock = lots.reduce(
+    (sum, l) => sum + (l.rejectedPieces || 0),
+    0
+  );
 
   const openVendorChallans = movements.filter(
     (m) => m.direction === 'outward_vendor' && m.status === 'open'
@@ -266,12 +337,18 @@ export function computeDashboardKpis(
     lotsAtVendorsCount: lotsAtVendors.length,
     lotsInHouseCount: lotsInHouse.length,
     wipPieces: activeLots.reduce((sum, l) => sum + l.targetPieces, 0),
+    periodCutPieces,
     periodPieces,
+    periodBundles,
+    periodAdasPieces,
+    periodLoosePieces,
+    adasRatePct,
     periodKg,
     periodCostInr,
     periodWastageKg,
-    rejectionRatePct,
     avgCostPerPiece,
+    cumulativeLooseStock,
+    cumulativeAdasStock,
     openVendorChallans,
     overdueChallans,
     lowStockMaterials,

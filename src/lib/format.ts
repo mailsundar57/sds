@@ -48,6 +48,30 @@ export function formatQty(value: number, unit: 'kg' | 'pieces'): string {
   return unit === 'kg' ? formatKg(value) : formatPieces(value);
 }
 
+export function computeBundleSplit(
+  readyPieces: number,
+  bundleSize = 10
+): {
+  readyPieces: number;
+  bundleSize: number;
+  bundles: number;
+  dispatchablePieces: number;
+  loosePieces: number;
+} {
+  const safeReady = Math.max(0, Math.round(readyPieces || 0));
+  const safeBundle = Math.max(1, Math.round(bundleSize || 10));
+  const bundles = Math.floor(safeReady / safeBundle);
+  const dispatchablePieces = bundles * safeBundle;
+  const loosePieces = safeReady - dispatchablePieces;
+  return {
+    readyPieces: safeReady,
+    bundleSize: safeBundle,
+    bundles,
+    dispatchablePieces,
+    loosePieces,
+  };
+}
+
 export function todayIsoDate(): string {
   const now = new Date();
   const y = now.getFullYear();

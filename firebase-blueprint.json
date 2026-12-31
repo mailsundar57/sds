@@ -93,7 +93,7 @@
         },
         "location": {
           "type": "string",
-          "description": "Area or industrial cluster (e.g., Tiruppur SIDCO, Peenya).",
+          "description": "Area or industrial cluster.",
           "maxLength": 120
         },
         "rateInr": {
@@ -140,7 +140,6 @@
         },
         "name": {
           "type": "string",
-          "description": "Material name (e.g., 30s Combed Cotton Yarn, 180 GSM Single Jersey).",
           "maxLength": 120
         },
         "materialType": {
@@ -153,20 +152,16 @@
         },
         "gsmOrCount": {
           "type": "string",
-          "description": "Yarn count (30s, 24s) or fabric GSM (180 GSM, 220 GSM).",
           "maxLength": 40
         },
         "stockKg": {
-          "type": "number",
-          "description": "Current available stock in kg."
+          "type": "number"
         },
         "reorderLevelKg": {
-          "type": "number",
-          "description": "Low-stock alert threshold in kg."
+          "type": "number"
         },
         "costPerKgInr": {
-          "type": "number",
-          "description": "Average landed cost per kg in INR."
+          "type": "number"
         },
         "supplierName": {
           "type": "string",
@@ -189,7 +184,7 @@
     },
     "ProductionLot": {
       "title": "Production Lot / Order",
-      "description": "A T-shirt production batch starting from either Yarn or Fabric and moving across configurable internal and vendor stages.",
+      "description": "A T-shirt production batch starting from Yarn or Fabric, tracking Cut pieces, Adas (QC reject) pieces, full-bundle Dispatchable pieces, and Loose pieces.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -198,28 +193,23 @@
         },
         "lotCode": {
           "type": "string",
-          "description": "Unique lot/PO code (e.g., LOT-2601).",
           "maxLength": 40,
           "pattern": "^[A-Za-z0-9_-]+$"
         },
         "styleName": {
           "type": "string",
-          "description": "T-shirt style description (e.g., 180 GSM Crew Neck Bio-Wash).",
           "maxLength": 120
         },
         "buyerName": {
           "type": "string",
-          "description": "Buyer, brand, or wholesale client.",
           "maxLength": 100
         },
         "startSource": {
           "type": "string",
-          "description": "Whether production started from raw yarn or ready fabric.",
           "enum": ["yarn", "fabric"]
         },
         "fabricSpec": {
           "type": "string",
-          "description": "GSM, knit type, and composition (e.g., 100% Cotton 180 GSM S/J).",
           "maxLength": 120
         },
         "color": {
@@ -228,44 +218,53 @@
         },
         "sizeBreakdown": {
           "type": "string",
-          "description": "Size ratio or quantities (e.g., S:100, M:200, L:200, XL:100).",
           "maxLength": 200
         },
         "targetPieces": {
           "type": "number",
           "description": "Ordered target quantity in pieces."
         },
+        "cutPieces": {
+          "type": "number",
+          "description": "Pieces received after the Cutting stage."
+        },
         "completedPieces": {
           "type": "number",
-          "description": "Completed / packed good pieces."
+          "description": "Total QC-passed ready pieces before bundle rounding (e.g. 4977)."
         },
         "rejectedPieces": {
           "type": "number",
-          "description": "Cumulative rejected or damaged pieces."
+          "description": "Adas pieces rejected at QC or processing stages (e.g. 23)."
+        },
+        "bundleSize": {
+          "type": "number",
+          "description": "Pieces per full dispatch bundle (default 10)."
+        },
+        "dispatchablePieces": {
+          "type": "number",
+          "description": "Pieces packed into complete bundles ready to dispatch (e.g. 4970)."
+        },
+        "loosePieces": {
+          "type": "number",
+          "description": "Remaining loose pieces after full bundles (e.g. 7)."
         },
         "plannedMaterialKg": {
-          "type": "number",
-          "description": "Planned yarn or fabric weight in kg."
+          "type": "number"
         },
         "actualMaterialKg": {
-          "type": "number",
-          "description": "Actual yarn or fabric consumed in kg."
+          "type": "number"
         },
         "wastageKg": {
-          "type": "number",
-          "description": "Recorded fabric/yarn process loss in kg."
+          "type": "number"
         },
         "budgetCostInr": {
-          "type": "number",
-          "description": "Planned production budget in INR."
+          "type": "number"
         },
         "actualCostInr": {
-          "type": "number",
-          "description": "Cumulative material and job-work cost spent in INR."
+          "type": "number"
         },
         "sellingPricePerPieceInr": {
-          "type": "number",
-          "description": "Expected selling price per piece in INR."
+          "type": "number"
         },
         "currentStageId": {
           "type": "string",
@@ -297,12 +296,10 @@
         },
         "startDate": {
           "type": "string",
-          "description": "YYYY-MM-DD start date.",
           "maxLength": 20
         },
         "dueDate": {
           "type": "string",
-          "description": "YYYY-MM-DD target delivery date.",
           "maxLength": 20
         },
         "notes": {
@@ -320,7 +317,8 @@
       },
       "required": [
         "ownerId", "lotCode", "styleName", "buyerName", "startSource",
-        "targetPieces", "completedPieces", "rejectedPieces",
+        "targetPieces", "cutPieces", "completedPieces", "rejectedPieces",
+        "bundleSize", "dispatchablePieces", "loosePieces",
         "plannedMaterialKg", "actualMaterialKg", "wastageKg",
         "budgetCostInr", "actualCostInr", "sellingPricePerPieceInr",
         "currentStageName", "currentLocationType", "status", "priority",
@@ -329,7 +327,7 @@
     },
     "MovementRecord": {
       "title": "Floor & Vendor Movement / Challan",
-      "description": "Auditable movement or job-work challan tracking kg, pieces, rejection/wastage, and INR cost across internal departments and outside vendors.",
+      "description": "Auditable movement or job-work challan tracking cut pieces, ready/dispatchable pieces, Adas pieces (QC rejects), Loose pieces, kg, and INR cost.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -370,12 +368,10 @@
         },
         "direction": {
           "type": "string",
-          "description": "Internal floor operation, outward dispatch to vendor, or inward receipt from vendor.",
           "enum": ["internal_run", "outward_vendor", "inward_vendor"]
         },
         "challanNo": {
           "type": "string",
-          "description": "Delivery challan / job-work slip reference.",
           "maxLength": 40
         },
         "unit": {
@@ -384,23 +380,29 @@
         },
         "qtyProcessed": {
           "type": "number",
-          "description": "Good quantity sent, produced, or received in the selected unit."
+          "description": "Good quantity processed, cut, or dispatchable in full bundles."
         },
         "rejectedQty": {
           "type": "number",
-          "description": "Defective or rejected quantity in the selected unit."
+          "description": "Adas pieces rejected at QC or processing."
+        },
+        "looseQty": {
+          "type": "number",
+          "description": "Loose pieces left over after full bundle packing."
+        },
+        "bundleSize": {
+          "type": "number",
+          "description": "Bundle packing size in pieces (e.g. 10)."
         },
         "wastageQty": {
           "type": "number",
-          "description": "Process loss / cutting or dyeing wastage in the selected unit."
+          "description": "Process loss / cutting or dyeing wastage in kg."
         },
         "ratePerUnitInr": {
-          "type": "number",
-          "description": "Unit job-work or processing rate in INR."
+          "type": "number"
         },
         "totalCostInr": {
-          "type": "number",
-          "description": "Total INR cost incurred for this movement."
+          "type": "number"
         },
         "status": {
           "type": "string",
@@ -408,12 +410,10 @@
         },
         "activityDate": {
           "type": "string",
-          "description": "YYYY-MM-DD date used for daily, weekly, monthly, and yearly trend charts.",
           "maxLength": 20
         },
         "expectedReturnDate": {
           "type": "string",
-          "description": "Optional YYYY-MM-DD expected return date for outward vendor challans.",
           "maxLength": 20
         },
         "notes": {
@@ -428,8 +428,8 @@
       "required": [
         "ownerId", "lotId", "lotCode", "styleName", "stageName",
         "locationType", "direction", "unit", "qtyProcessed",
-        "rejectedQty", "wastageQty", "ratePerUnitInr", "totalCostInr",
-        "status", "activityDate", "createdAt"
+        "rejectedQty", "looseQty", "bundleSize", "wastageQty",
+        "ratePerUnitInr", "totalCostInr", "status", "activityDate", "createdAt"
       ]
     }
   },
@@ -448,11 +448,11 @@
     },
     "/lots/{lotId}": {
       "schema": "ProductionLot",
-      "description": "T-shirt production lots starting from yarn or fabric."
+      "description": "T-shirt production lots starting from yarn or fabric with Cut, Adas, Dispatchable bundle, and Loose tracking."
     },
     "/movements/{movementId}": {
       "schema": "MovementRecord",
-      "description": "Internal floor runs and external vendor challan movements."
+      "description": "Internal floor runs and external vendor challan movements with Adas and Loose tracking."
     }
   }
 }

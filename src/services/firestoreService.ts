@@ -15,6 +15,11 @@ import {
   DEFAULT_STAGES,
 } from '../config/defaultWorkflow';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { computeBundleSplit } from '../lib/format';
+import {
+  isCuttingStage,
+  isFinishingOrDispatchStage,
+} from './analyticsService';
 import type {
   MaterialItem,
   MovementRecord,
@@ -23,12 +28,85 @@ import type {
   WorkflowStage,
 } from '../types/domain';
 
-export interface FactoryCollections {
-  stages: WorkflowStage[];
-  vendors: Vendor[];
-  materials: MaterialItem[];
-  lots: ProductionLot[];
-  movements: MovementRecord[];
+function normalizeLot(id: string, raw: Partial<ProductionLot>): ProductionLot {
+  const bundleSize = Math.max(1, Number(raw.bundleSize) || 10);
+  const completedPieces = Number(raw.completedPieces) || 0;
+  const fallbackSplit = computeBundleSplit(completedPieces, bundleSize);
+  return {
+    id,
+    ownerId: raw.ownerId || '',
+    lotCode: raw.lotCode || '',
+    styleName: raw.styleName || '',
+    buyerName: raw.buyerName || '',
+    startSource: raw.startSource || 'yarn',
+    fabricSpec: raw.fabricSpec || '',
+    color: raw.color || '',
+    sizeBreakdown: raw.sizeBreakdown || '',
+    targetPieces: Number(raw.targetPieces) || 0,
+    cutPieces: Number(raw.cutPieces) || 0,
+    completedPieces,
+    rejectedPieces: Number(raw.rejectedPieces) || 0,
+    bundleSize,
+    dispatchablePieces:
+      raw.dispatchablePieces != null
+        ? Number(raw.dispatchablePieces)
+        : fallbackSplit.dispatchablePieces,
+    loosePieces:
+      raw.loosePieces != null
+        ? Number(raw.loosePieces)
+        : fallbackSplit.loosePieces,
+    plannedMaterialKg: Number(raw.plannedMaterialKg) || 0,
+    actualMaterialKg: Number(raw.actualMaterialKg) || 0,
+    wastageKg: Number(raw.wastageKg) || 0,
+    budgetCostInr: Number(raw.budgetCostInr) || 0,
+    actualCostInr: Number(raw.actualCostInr) || 0,
+    sellingPricePerPieceInr: Number(raw.sellingPricePerPieceInr) || 0,
+    currentStageId: raw.currentStageId || '',
+    currentStageName: raw.currentStageName || '',
+    currentLocationType: raw.currentLocationType || 'internal',
+    currentVendorId: raw.currentVendorId || '',
+    currentVendorName: raw.currentVendorName || '',
+    status: raw.status || 'in_progress',
+    priority: raw.priority || 'normal',
+    startDate: raw.startDate || '',
+    dueDate: raw.dueDate || '',
+    notes: raw.notes || '',
+    createdAt: raw.createdAt || '',
+    updatedAt: raw.updatedAt || '',
+  };
+}
+
+function normalizeMovement(
+  id: string,
+  raw: Partial<MovementRecord>
+): MovementRecord {
+  return {
+    id,
+    ownerId: raw.ownerId || '',
+    lotId: raw.lotId || '',
+    lotCode: raw.lotCode || '',
+    styleName: raw.styleName || '',
+    stageId: raw.stageId || '',
+    stageName: raw.stageName || '',
+    locationType: raw.locationType || 'internal',
+    vendorId: raw.vendorId || '',
+    vendorName: raw.vendorName || '',
+    direction: raw.direction || 'internal_run',
+    challanNo: raw.challanNo || '',
+    unit: raw.unit || 'pieces',
+    qtyProcessed: Number(raw.qtyProcessed) || 0,
+    rejectedQty: Number(raw.rejectedQty) || 0,
+    looseQty: Number(raw.looseQty) || 0,
+    bundleSize: Math.max(1, Number(raw.bundleSize) || 10),
+    wastageQty: Number(raw.wastageQty) || 0,
+    ratePerUnitInr: Number(raw.ratePerUnitInr) || 0,
+    totalCostInr: Number(raw.totalCostInr) || 0,
+    status: raw.status || 'completed',
+    activityDate: raw.activityDate || '',
+    expectedReturnDate: raw.expectedReturnDate || '',
+    notes: raw.notes || '',
+    createdAt: raw.createdAt || '',
+  };
 }
 
 export function subscribeFactoryData(
@@ -47,14 +125,15 @@ export function subscribeFactoryData(
   const watch = <T extends { id: string }>(
     colName: string,
     setter: (rows: T[]) => void,
+    mapDoc: (id: string, data: Record<string, unknown>) => T,
     sortFn?: (a: T, b: T) => number
   ) => {
     const q = query(collection(db, colName), where('ownerId', '==', ownerId));
     const u = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map(
-          (d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T
+        const list = snap.docs.map((d) =>
+          mapDoc(d.id, d.data() as Record<string, unknown>)
         );
         if (sortFn) list.sort(sortFn);
         setter(list);
@@ -72,19 +151,37 @@ export function subscribeFactoryData(
     unsubs.push(u);
   };
 
-  watch<WorkflowStage>('stages', callbacks.onStages, (a, b) => a.order - b.order);
-  watch<Vendor>('vendors', callbacks.onVendors, (a, b) =>
-    a.name.localeCompare(b.name)
+  watch<WorkflowStage>(
+    'stages',
+    callbacks.onStages,
+    (id, d) => ({ id, ...(d as Omit<WorkflowStage, 'id'>) }),
+    (a, b) => a.order - b.order
   );
-  watch<MaterialItem>('materials', callbacks.onMaterials, (a, b) =>
-    a.name.localeCompare(b.name)
+  watch<Vendor>(
+    'vendors',
+    callbacks.onVendors,
+    (id, d) => ({ id, ...(d as Omit<Vendor, 'id'>) }),
+    (a, b) => a.name.localeCompare(b.name)
   );
-  watch<ProductionLot>('lots', callbacks.onLots, (a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt)
+  watch<MaterialItem>(
+    'materials',
+    callbacks.onMaterials,
+    (id, d) => ({ id, ...(d as Omit<MaterialItem, 'id'>) }),
+    (a, b) => a.name.localeCompare(b.name)
   );
-  watch<MovementRecord>('movements', callbacks.onMovements, (a, b) =>
-    b.activityDate.localeCompare(a.activityDate) ||
-    b.createdAt.localeCompare(a.createdAt)
+  watch<ProductionLot>(
+    'lots',
+    callbacks.onLots,
+    (id, d) => normalizeLot(id, d as Partial<ProductionLot>),
+    (a, b) => b.updatedAt.localeCompare(a.updatedAt)
+  );
+  watch<MovementRecord>(
+    'movements',
+    callbacks.onMovements,
+    (id, d) => normalizeMovement(id, d as Partial<MovementRecord>),
+    (a, b) =>
+      b.activityDate.localeCompare(a.activityDate) ||
+      b.createdAt.localeCompare(a.createdAt)
   );
 
   return () => {
@@ -159,7 +256,6 @@ export async function seedFullSampleFactory(ownerId: string): Promise<void> {
 
     await baseBatch.commit();
 
-    // Commit movements in small batches after parent lots exist
     const chunkSize = 8;
     for (let i = 0; i < sample.movements.length; i += chunkSize) {
       const moveBatch = writeBatch(db);
@@ -358,26 +454,47 @@ export async function logMovementAndSyncLot(
 
     if (targetLot) {
       const isDispatch = movement.stageName.toLowerCase().includes('dispatch');
-      const isPacking =
-        movement.stageName.toLowerCase().includes('pack') ||
-        movement.stageName.toLowerCase().includes('qc');
+      const isCut = isCuttingStage(movement.stageName);
+      const isFinish = isFinishingOrDispatchStage(movement.stageName);
+      const bundleSize = Math.max(
+        1,
+        movement.bundleSize || targetLot.bundleSize || 10
+      );
+
+      let nextCutPieces = targetLot.cutPieces || 0;
+      let nextCompletedPieces = targetLot.completedPieces || 0;
+      let nextDispatchablePieces = targetLot.dispatchablePieces || 0;
+      let nextLoosePieces = targetLot.loosePieces || 0;
+      const nextRejectedPieces =
+        (targetLot.rejectedPieces || 0) +
+        (movement.unit === 'pieces' ? movement.rejectedQty || 0 : 0);
+
+      if (movement.unit === 'pieces' && isCut) {
+        nextCutPieces = Math.max(nextCutPieces, movement.qtyProcessed);
+      }
+
+      if (movement.unit === 'pieces' && isFinish) {
+        const readyTotal = movement.qtyProcessed + (movement.looseQty || 0);
+        const split = computeBundleSplit(readyTotal, bundleSize);
+        nextCompletedPieces = Math.max(nextCompletedPieces, readyTotal);
+        nextDispatchablePieces =
+          movement.looseQty > 0
+            ? movement.qtyProcessed
+            : split.dispatchablePieces;
+        nextLoosePieces =
+          movement.looseQty > 0 ? movement.looseQty : split.loosePieces;
+      }
 
       const nextStatus: ProductionLot['status'] = isDispatch
         ? 'dispatched'
         : movement.direction === 'outward_vendor' && movement.status === 'open'
         ? 'at_vendor'
-        : isPacking &&
+        : isFinish &&
           movement.unit === 'pieces' &&
-          targetLot.completedPieces + movement.qtyProcessed >=
-            targetLot.targetPieces * 0.9
+          nextCompletedPieces >=
+            Math.max(1, nextCutPieces || targetLot.targetPieces) * 0.9
         ? 'completed'
         : 'in_progress';
-
-      const addedCompletedPcs =
-        movement.unit === 'pieces' &&
-        (isPacking || isDispatch || movement.stageName.toLowerCase().includes('stitch'))
-          ? movement.qtyProcessed
-          : 0;
 
       const addedMaterialKg =
         movement.unit === 'kg' && movement.direction !== 'outward_vendor'
@@ -393,10 +510,13 @@ export async function logMovementAndSyncLot(
         currentVendorName:
           movement.locationType === 'vendor' ? movement.vendorName : '',
         status: nextStatus,
+        cutPieces: nextCutPieces,
+        completedPieces: nextCompletedPieces,
+        rejectedPieces: nextRejectedPieces,
+        bundleSize,
+        dispatchablePieces: nextDispatchablePieces,
+        loosePieces: nextLoosePieces,
         actualCostInr: Math.max(0, targetLot.actualCostInr + movement.totalCostInr),
-        rejectedPieces:
-          targetLot.rejectedPieces +
-          (movement.unit === 'pieces' ? movement.rejectedQty : 0),
         wastageKg:
           targetLot.wastageKg +
           (movement.unit === 'kg' ? movement.wastageQty : 0),
@@ -404,10 +524,6 @@ export async function logMovementAndSyncLot(
           targetLot.actualMaterialKg === 0 && addedMaterialKg > 0
             ? addedMaterialKg
             : Math.max(targetLot.actualMaterialKg, addedMaterialKg),
-        completedPieces: Math.min(
-          targetLot.targetPieces * 1.15,
-          Math.max(targetLot.completedPieces, addedCompletedPcs)
-        ),
         updatedAt: now,
       });
     }
