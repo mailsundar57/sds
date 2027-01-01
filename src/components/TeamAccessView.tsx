@@ -20,6 +20,7 @@ import {
 interface TeamAccessViewProps {
   staffAccess: StaffAccess[];
   vendors: Vendor[];
+  canManageTeam: boolean;
   isPrimaryOwner: boolean;
   saving: boolean;
   isSeeding: boolean;
@@ -47,6 +48,7 @@ const VENDOR_TYPE_LABELS: Record<VendorType, string> = {
 export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
   staffAccess,
   vendors,
+  canManageTeam,
   isPrimaryOwner,
   saving,
   isSeeding,
@@ -69,6 +71,7 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
   const [canCutting, setCanCutting] = useState(false);
   const [canVendorOps, setCanVendorOps] = useState(false);
   const [canQcPacking, setCanQcPacking] = useState(false);
+  const [canManageVendors, setCanManageVendors] = useState(false);
   const [canViewCosts, setCanViewCosts] = useState(false);
   const [isActive, setIsActive] = useState(true);
 
@@ -94,6 +97,7 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
     setCanCutting(editing?.canCutting ?? false);
     setCanVendorOps(editing?.canVendorOps ?? false);
     setCanQcPacking(editing?.canQcPacking ?? false);
+    setCanManageVendors(editing?.canManageVendors ?? false);
     setCanViewCosts(editing?.canViewCosts ?? false);
     setIsActive(editing?.isActive ?? true);
     setStaffModal({ open: true, editing });
@@ -114,6 +118,7 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
         canCutting: managerFlag ? true : canCutting,
         canVendorOps: managerFlag ? true : canVendorOps,
         canQcPacking: managerFlag ? true : canQcPacking,
+        canManageVendors: managerFlag ? true : canManageVendors,
         canViewCosts: managerFlag ? true : canViewCosts,
         isActive,
       },
@@ -155,7 +160,8 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
 
   return (
     <>
-      {/* 1. Staff Privileges (RBAC) */}
+      {/* 1. Staff Privileges (RBAC) — Manager Only */}
+      {canManageTeam && (
       <section className="card">
         <div className="card-header">
           <div>
@@ -228,6 +234,9 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
                         {s.canQcPacking && (
                           <span className="badge badge-green">QC &amp; Packing</span>
                         )}
+                        {s.canManageVendors && !s.isManager && (
+                          <span className="badge badge-blue">Manage Vendors</span>
+                        )}
                         {s.canViewCosts && (
                           <span className="badge badge-neutral">Costs (₹)</span>
                         )}
@@ -269,6 +278,7 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* 2. Vendors & Sections Directory */}
       <section className="card">
@@ -284,15 +294,17 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
             </p>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={isSeeding}
-              onClick={onLoadSampleData}
-            >
-              <Database size={15} />{' '}
-              {isSeeding ? 'Loading...' : 'Load Sample SDS Data'}
-            </button>
+            {canManageTeam && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isSeeding}
+                onClick={onLoadSampleData}
+              >
+                <Database size={15} />{' '}
+                {isSeeding ? 'Loading...' : 'Load Sample SDS Data'}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"
@@ -340,13 +352,15 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
                     >
                       <Edit3 size={15} />
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon"
-                      onClick={() => onDeleteVendor(v)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    {canManageTeam && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => onDeleteVendor(v)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -482,6 +496,19 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
                       <strong>QC, Packing &amp; Dispatch</strong>
                       <div className="field-hint">
                         Record Adas pieces, Box/Loose split &amp; mark Customer Dispatch
+                      </div>
+                    </div>
+                  </label>
+                  <label className="priv-check-row">
+                    <input
+                      type="checkbox"
+                      checked={canManageVendors}
+                      onChange={(e) => setCanManageVendors(e.target.checked)}
+                    />
+                    <div>
+                      <strong>Add &amp; Edit Vendors</strong>
+                      <div className="field-hint">
+                        Add or update Fabric Suppliers, Stitching Sections, Embroidery &amp; Printing vendors (delete remains Manager-only)
                       </div>
                     </div>
                   </label>

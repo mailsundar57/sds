@@ -48,6 +48,7 @@ export function resolvePermissions(
       canQcPacking: false,
       canVendorLedger: false,
       canManageTeam: false,
+      canManageVendors: false,
       canViewCosts: false,
     };
   }
@@ -66,6 +67,7 @@ export function resolvePermissions(
       canQcPacking: true,
       canVendorLedger: true,
       canManageTeam: true,
+      canManageVendors: true,
       canViewCosts: true,
     };
   }
@@ -85,15 +87,18 @@ export function resolvePermissions(
         canQcPacking: true,
         canVendorLedger: true,
         canManageTeam: true,
+        canManageVendors: true,
         canViewCosts: true,
       };
     }
 
+    const canManageVendors = Boolean(staffDoc.canManageVendors);
     const anySection =
       staffDoc.canFabric ||
       staffDoc.canCutting ||
       staffDoc.canVendorOps ||
-      staffDoc.canQcPacking;
+      staffDoc.canQcPacking ||
+      canManageVendors;
     return {
       isManager: false,
       isAuthorized: anySection,
@@ -107,6 +112,7 @@ export function resolvePermissions(
       canQcPacking: staffDoc.canQcPacking,
       canVendorLedger: false,
       canManageTeam: false,
+      canManageVendors,
       canViewCosts: staffDoc.canViewCosts,
     };
   }
@@ -124,6 +130,7 @@ export function resolvePermissions(
     canQcPacking: false,
     canVendorLedger: false,
     canManageTeam: false,
+    canManageVendors: false,
     canViewCosts: false,
   };
 }
@@ -233,7 +240,12 @@ export function subscribeAuthorizedCollections(
     );
   }
 
-  if (perms.isManager || perms.canFabric || perms.canVendorOps) {
+  if (
+    perms.isManager ||
+    perms.canFabric ||
+    perms.canVendorOps ||
+    perms.canManageVendors
+  ) {
     watch<Vendor>('vendors', callbacks.onVendors, (a, b) =>
       a.name.localeCompare(b.name)
     );

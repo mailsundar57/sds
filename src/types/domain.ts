@@ -189,6 +189,7 @@ export interface StaffAccess {
   canCutting: boolean;
   canVendorOps: boolean;
   canQcPacking: boolean;
+  canManageVendors?: boolean;
   canViewCosts: boolean;
   isActive: boolean;
   createdAt: string;
@@ -208,6 +209,7 @@ export interface EffectivePermissions {
   canQcPacking: boolean;
   canVendorLedger: boolean;
   canManageTeam: boolean;
+  canManageVendors: boolean;
   canViewCosts: boolean;
 }
 

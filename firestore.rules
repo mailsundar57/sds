@@ -109,8 +109,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'email', 'displayName', 'unitScope', 'isManager', 'canFabric',
-          'canCutting', 'canVendorOps', 'canQcPacking', 'canViewCosts',
-          'isActive', 'createdAt', 'updatedAt'
+          'canCutting', 'canVendorOps', 'canQcPacking', 'canManageVendors',
+          'canViewCosts', 'isActive', 'createdAt', 'updatedAt'
         ])
         && isStringBounds(data.email, 3, 160)
         && data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$')
@@ -121,6 +121,7 @@ service cloud.firestore {
         && data.canCutting is bool
         && data.canVendorOps is bool
         && data.canQcPacking is bool
+        && (!('canManageVendors' in data) || data.canManageVendors is bool)
         && data.canViewCosts is bool
         && data.isActive is bool
         && isStringBounds(data.createdAt, 1, 40)
@@ -364,9 +365,13 @@ service cloud.firestore {
     }
 
     match /vendors/{vendorId} {
-      allow get, list: if isManager() || hasPrivilege('canFabric') || hasPrivilege('canVendorOps');
-      allow create: if isManager() && isValidVendor(request.resource.data);
-      allow update: if isManager()
+      allow get, list: if isManager()
+        || hasPrivilege('canFabric')
+        || hasPrivilege('canVendorOps')
+        || hasPrivilege('canManageVendors');
+      allow create: if (isManager() || hasPrivilege('canManageVendors'))
+        && isValidVendor(request.resource.data);
+      allow update: if (isManager() || hasPrivilege('canManageVendors'))
         && areImmutableFieldsUnchanged(['createdAt'])
         && isValidVendor(request.resource.data);
       allow delete: if isManager();

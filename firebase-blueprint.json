@@ -211,6 +211,7 @@
         "canCutting": { "type": "boolean" },
         "canVendorOps": { "type": "boolean" },
         "canQcPacking": { "type": "boolean" },
+        "canManageVendors": { "type": "boolean" },
         "canViewCosts": { "type": "boolean" },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 40 },

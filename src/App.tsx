@@ -120,6 +120,7 @@ export const App: React.FC = () => {
         canQcPacking: true,
         canVendorLedger: true,
         canManageTeam: true,
+        canManageVendors: true,
         canViewCosts: true,
       };
     }
@@ -167,6 +168,7 @@ export const App: React.FC = () => {
         else if (resolved.canCutting) setActiveTab('cutting');
         else if (resolved.canVendorOps) setActiveTab('vendor_ops');
         else if (resolved.canQcPacking) setActiveTab('qc_packing');
+        else if (resolved.canManageVendors) setActiveTab('team');
       }
 
       unsubCollections = subscribeAuthorizedCollections(resolved, {
@@ -335,12 +337,12 @@ export const App: React.FC = () => {
         badgeAlert: pendingMissingCount > 0,
       });
     }
-    if (perms.canManageTeam) {
+    if (perms.canManageTeam || perms.canManageVendors) {
       items.push({
         id: 'team',
-        label: 'Team & Setup',
-        shortLabel: 'Team',
-        icon: <Shield size={18} />,
+        label: perms.canManageTeam ? 'Team & Vendors' : 'Vendors Directory',
+        shortLabel: perms.canManageTeam ? 'Team' : 'Vendors',
+        icon: perms.canManageTeam ? <Shield size={18} /> : <Building2 size={18} />,
       });
     }
     return items;
@@ -709,10 +711,12 @@ export const App: React.FC = () => {
                 />
               )}
 
-              {activeTab === 'team' && perms.canManageTeam && (
+              {activeTab === 'team' &&
+                (perms.canManageTeam || perms.canManageVendors) && (
                 <TeamAccessView
                   staffAccess={staffAccess}
                   vendors={vendors}
+                  canManageTeam={perms.canManageTeam}
                   isPrimaryOwner={
                     !user ||
                     (user.email || '').trim().toLowerCase() === MANAGER_EMAIL
