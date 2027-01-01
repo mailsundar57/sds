@@ -184,6 +184,7 @@ export interface StaffAccess {
   email: string;
   displayName: string;
   unitScope: UnitScope;
+  isManager?: boolean;
   canFabric: boolean;
   canCutting: boolean;
   canVendorOps: boolean;

@@ -20,6 +20,7 @@ import {
 interface TeamAccessViewProps {
   staffAccess: StaffAccess[];
   vendors: Vendor[];
+  isPrimaryOwner: boolean;
   saving: boolean;
   isSeeding: boolean;
   onSaveStaff: (
@@ -46,6 +47,7 @@ const VENDOR_TYPE_LABELS: Record<VendorType, string> = {
 export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
   staffAccess,
   vendors,
+  isPrimaryOwner,
   saving,
   isSeeding,
   onSaveStaff,
@@ -62,6 +64,7 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [unitScope, setUnitScope] = useState<UnitScope>('All Units');
+  const [isManager, setIsManager] = useState(false);
   const [canFabric, setCanFabric] = useState(false);
   const [canCutting, setCanCutting] = useState(false);
   const [canVendorOps, setCanVendorOps] = useState(false);
@@ -86,6 +89,7 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
     setEmail(editing?.email || '');
     setDisplayName(editing?.displayName || '');
     setUnitScope(editing?.unitScope || 'All Units');
+    setIsManager(editing?.isManager ?? false);
     setCanFabric(editing?.canFabric ?? false);
     setCanCutting(editing?.canCutting ?? false);
     setCanVendorOps(editing?.canVendorOps ?? false);
@@ -99,16 +103,18 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
     e.preventDefault();
     const cleaned = email.trim().toLowerCase();
     if (!cleaned || !cleaned.includes('@')) return;
+    const managerFlag = isPrimaryOwner ? isManager : false;
     await onSaveStaff(
       {
         email: cleaned,
         displayName: displayName.trim().slice(0, 80) || cleaned,
-        unitScope,
-        canFabric,
-        canCutting,
-        canVendorOps,
-        canQcPacking,
-        canViewCosts,
+        unitScope: managerFlag ? 'All Units' : unitScope,
+        isManager: managerFlag,
+        canFabric: managerFlag ? true : canFabric,
+        canCutting: managerFlag ? true : canCutting,
+        canVendorOps: managerFlag ? true : canVendorOps,
+        canQcPacking: managerFlag ? true : canQcPacking,
+        canViewCosts: managerFlag ? true : canViewCosts,
         isActive,
       },
       Boolean(staffModal.editing),
@@ -203,6 +209,11 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                        {s.isManager && (
+                          <span className="badge badge-copper">
+                            Manager (Full Access)
+                          </span>
+                        )}
                         {s.canFabric && (
                           <span className="badge badge-blue">Fabric Godown</span>
                         )}
@@ -232,20 +243,24 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
                       </span>
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => openStaffForm(s)}
-                      >
-                        <Edit3 size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => onDeleteStaff(s)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {(!s.isManager || isPrimaryOwner) && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            onClick={() => openStaffForm(s)}
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            onClick={() => onDeleteStaff(s)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -403,6 +418,21 @@ export const TeamAccessView: React.FC<TeamAccessViewProps> = ({
               <div className="field">
                 <label>Allowed Sections (Check only what this person handles)</label>
                 <div className="priv-check-list">
+                  {isPrimaryOwner && (
+                    <label className="priv-check-row">
+                      <input
+                        type="checkbox"
+                        checked={isManager}
+                        onChange={(e) => setIsManager(e.target.checked)}
+                      />
+                      <div>
+                        <strong>Manager (Full Access &amp; Team Admin)</strong>
+                        <div className="field-hint">
+                          Full access to Dashboard, all departments, Vendor Ledger, and managing staff privileges
+                        </div>
+                      </div>
+                    </label>
+                  )}
                   <label className="priv-check-row">
                     <input
                       type="checkbox"

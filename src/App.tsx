@@ -713,6 +713,10 @@ export const App: React.FC = () => {
                 <TeamAccessView
                   staffAccess={staffAccess}
                   vendors={vendors}
+                  isPrimaryOwner={
+                    !user ||
+                    (user.email || '').trim().toLowerCase() === MANAGER_EMAIL
+                  }
                   saving={saving}
                   isSeeding={isSeeding}
                   onSaveStaff={async (data, isExisting, created) =>

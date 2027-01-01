@@ -19,7 +19,7 @@ rules_version = '2';
 //   unit receipts, auto-calculated Missing Pieces, and Manager Debit settlement status.
 //
 // Access Matrix (RBAC — Verified Google Email Required):
-// - Manager (mailsundar57@gmail.com, email_verified == true): Full read/write/delete on all collections.
+// - Primary Owner (mailsundar57@gmail.com, email_verified == true) & owner-approved Managers (/staff_access/{email}.isManager == true): Full read/write/delete on all operational collections; only Primary Owner can grant/revoke isManager.
 // - /staff_access/{emailKey}: get = Manager or self (email.lower() == emailKey); list/create/update/delete = Manager only.
 // - /vendors/{vendorId}: get/list = Manager or canFabric or canVendorOps; create/update/delete = Manager only.
 // - /fabric_rolls/{rollId}: get/list = Manager or canFabric or canCutting; create = Manager or canFabric;
@@ -46,7 +46,7 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
-    function isManager() {
+    function isPrimaryOwner() {
       return isAuthenticated() && callerEmail() == 'mailsundar57@gmail.com';
     }
 
@@ -57,6 +57,15 @@ service cloud.firestore {
 
     function staffData() {
       return get(/databases/$(database)/documents/staff_access/$(callerEmail())).data;
+    }
+
+    function isManager() {
+      return isPrimaryOwner()
+        || (
+          hasStaffDoc()
+          && staffData().get('isActive', false) == true
+          && staffData().get('isManager', false) == true
+        );
     }
 
     function hasPrivilege(privKey) {
@@ -99,14 +108,15 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'email', 'displayName', 'unitScope', 'canFabric', 'canCutting',
-          'canVendorOps', 'canQcPacking', 'canViewCosts', 'isActive',
-          'createdAt', 'updatedAt'
+          'email', 'displayName', 'unitScope', 'isManager', 'canFabric',
+          'canCutting', 'canVendorOps', 'canQcPacking', 'canViewCosts',
+          'isActive', 'createdAt', 'updatedAt'
         ])
         && isStringBounds(data.email, 3, 160)
         && data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$')
         && isStringBounds(data.displayName, 1, 80)
         && data.unitScope in ['All Units', 'Unit 1', 'Unit 2', 'Unit 3', 'Unit 4']
+        && (!('isManager' in data) || data.isManager is bool)
         && data.canFabric is bool
         && data.canCutting is bool
         && data.canVendorOps is bool
@@ -332,13 +342,25 @@ service cloud.firestore {
 
     match /staff_access/{emailKey} {
       allow get: if isManager() || (isAuthenticated() && callerEmail() == emailKey);
-      allow list, delete: if isManager();
-      allow create: if isManager()
+      allow list: if isManager();
+      allow create: if (
+          isPrimaryOwner()
+          || (isManager() && request.resource.data.get('isManager', false) == false)
+        )
         && isValidStaffAccess(request.resource.data)
         && request.resource.data.email == emailKey;
-      allow update: if isManager()
+      allow update: if (
+          isPrimaryOwner()
+          || (
+            isManager()
+            && resource.data.get('isManager', false) == false
+            && request.resource.data.get('isManager', false) == false
+          )
+        )
         && areImmutableFieldsUnchanged(['email', 'createdAt'])
         && isValidStaffAccess(request.resource.data);
+      allow delete: if isPrimaryOwner()
+        || (isManager() && resource.data.get('isManager', false) == false);
     }
 
     match /vendors/{vendorId} {
@@ -351,8 +373,10 @@ service cloud.firestore {
     }
 
     match /fabric_rolls/{rollId} {
-      allow get, list: if isManager() || hasPrivilege('canFabric') || hasPrivilege('canCutting');
-      allow create: if isValidFabricRoll(request.resource.data)
+      allow get, list: if isManager()
+        || ((hasPrivilege('canFabric') || hasPrivilege('canCutting')) && matchesUnitScope(resource.data.unit));
+      allow create: if isAuthenticated()
+        && isValidFabricRoll(request.resource.data)
         && 'accessory1Qty' in request.resource.data
         && 'accessory2Qty' in request.resource.data
         && request.resource.data.receivedByEmail == callerEmail()
@@ -390,7 +414,8 @@ service cloud.firestore {
           && matchesUnitScope(get(/databases/$(database)/documents/fabric_rolls/$(photoId)).data.unit)
         );
       allow list, delete: if isManager();
-      allow create: if isValidFabricPhoto(request.resource.data)
+      allow create: if isAuthenticated()
+        && isValidFabricPhoto(request.resource.data)
         && request.resource.data.uploadedByEmail == callerEmail()
         && request.resource.data.fabricRollId == photoId
         && exists(/databases/$(database)/documents/fabric_rolls/$(photoId))
@@ -407,8 +432,13 @@ service cloud.firestore {
     }
 
     match /catalog_batches/{catalogId} {
-      allow get, list: if isManager() || hasPrivilege('canCutting') || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking');
-      allow create: if isValidCatalogBatch(request.resource.data)
+      allow get, list: if isManager()
+        || (
+          (hasPrivilege('canCutting') || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking'))
+          && matchesUnitScope(resource.data.cuttingUnit)
+        );
+      allow create: if isAuthenticated()
+        && isValidCatalogBatch(request.resource.data)
         && request.resource.data.createdByEmail == callerEmail()
         && (isManager() || (hasPrivilege('canCutting') && matchesUnitScope(request.resource.data.cuttingUnit)));
       allow update: if isManager()
@@ -418,7 +448,11 @@ service cloud.firestore {
     }
 
     match /lots/{lotId} {
-      allow get, list: if isManager() || hasPrivilege('canCutting') || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking');
+      allow get, list: if isManager()
+        || (
+          (hasPrivilege('canCutting') || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking'))
+          && matchesUnitScope(resource.data.cuttingUnit)
+        );
       allow create: if isValidLot(request.resource.data)
         && (
           isManager()
@@ -463,21 +497,21 @@ service cloud.firestore {
           || (
             hasPrivilege('canVendorOps')
             && matchesUnitScope(resource.data.cuttingUnit)
-            && resource.data.currentStage != 'dispatched'
+            && resource.data.currentStage in ['cutting', 'embroidery', 'printing', 'stitching', 'returned_unit']
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStage', 'currentLocation', 'currentVendorId', 'currentVendorName', 'activeJobId', 'availablePieces', 'missingPieces', 'updatedAt'])
             && request.resource.data.currentStage in ['embroidery', 'printing', 'stitching', 'returned_unit']
             && request.resource.data.missingPieces >= resource.data.missingPieces
-            && request.resource.data.availablePieces <= resource.data.cutPieces
+            && (request.resource.data.availablePieces + request.resource.data.missingPieces + resource.data.adasPieces) <= resource.data.cutPieces
           )
           || (
             hasPrivilege('canQcPacking')
             && matchesUnitScope(resource.data.cuttingUnit)
-            && resource.data.currentStage != 'dispatched'
+            && resource.data.currentStage in ['returned_unit', 'qc', 'packing']
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adasPieces', 'availablePieces', 'packSize', 'packedBoxes', 'dispatchablePieces', 'loosePieces', 'currentStage', 'currentLocation', 'qcDate', 'dispatchDate', 'notes', 'updatedAt'])
             && request.resource.data.currentStage in ['qc', 'packing', 'dispatched']
             && (request.resource.data.dispatchablePieces + request.resource.data.loosePieces) == request.resource.data.availablePieces
             && request.resource.data.dispatchablePieces == (request.resource.data.packedBoxes * request.resource.data.packSize)
-            && (request.resource.data.adasPieces + request.resource.data.availablePieces) <= resource.data.cutPieces
+            && (request.resource.data.adasPieces + request.resource.data.availablePieces) <= (resource.data.cutPieces - resource.data.missingPieces)
           )
         );
       allow delete: if isManager();
@@ -485,7 +519,8 @@ service cloud.firestore {
 
     match /vendor_jobs/{jobId} {
       allow get, list: if isManager() || hasPrivilege('canVendorOps') || hasPrivilege('canQcPacking');
-      allow create: if isValidVendorJob(request.resource.data)
+      allow create: if isAuthenticated()
+        && isValidVendorJob(request.resource.data)
         && request.resource.data.createdByEmail == callerEmail()
         && (
           isManager()
@@ -508,6 +543,7 @@ service cloud.firestore {
             && lotMatchesUnitScope(resource.data.lotId)
             && resource.data.status == 'at_vendor'
             && resource.data.debitStatus != 'settled'
+            && exists(/databases/$(database)/documents/vendors/$(resource.data.vendorId))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'receivedPieces', 'dateReceived', 'returnedUnit', 'missingPieces',
               'transferredToVendorName', 'transferredToProcess', 'status',
@@ -516,6 +552,10 @@ service cloud.firestore {
             && request.resource.data.status in ['transferred', 'received']
             && request.resource.data.receivedPieces <= resource.data.givenPieces
             && request.resource.data.missingPieces == (resource.data.givenPieces - request.resource.data.receivedPieces)
+            && request.resource.data.debitAmountInr == (
+              request.resource.data.missingPieces
+              * get(/databases/$(database)/documents/vendors/$(resource.data.vendorId)).data.debitRatePerPieceInr
+            )
             && (
               (request.resource.data.missingPieces == 0 && request.resource.data.debitStatus == 'none' && request.resource.data.debitAmountInr == 0)
               || (request.resource.data.missingPieces > 0 && request.resource.data.debitStatus == 'pending')

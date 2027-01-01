@@ -206,6 +206,7 @@
         "email": { "type": "string", "maxLength": 160 },
         "displayName": { "type": "string", "maxLength": 80 },
         "unitScope": { "type": "string", "enum": ["All Units", "Unit 1", "Unit 2", "Unit 3", "Unit 4"] },
+        "isManager": { "type": "boolean" },
         "canFabric": { "type": "boolean" },
         "canCutting": { "type": "boolean" },
         "canVendorOps": { "type": "boolean" },

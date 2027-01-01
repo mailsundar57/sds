@@ -5,9 +5,12 @@ import {
   doc,
   getDoc,
   onSnapshot,
+  query,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
+  type Query,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { buildSdsSampleDataset } from '../config/sdsSampleData';
@@ -68,6 +71,24 @@ export function resolvePermissions(
   }
 
   if (staffDoc && staffDoc.isActive) {
+    if (staffDoc.isManager) {
+      return {
+        isManager: true,
+        isAuthorized: true,
+        displayName: staffDoc.displayName || 'Manager (Admin)',
+        email: normalized,
+        unitScope: 'All Units',
+        canDashboard: true,
+        canFabric: true,
+        canCutting: true,
+        canVendorOps: true,
+        canQcPacking: true,
+        canVendorLedger: true,
+        canManageTeam: true,
+        canViewCosts: true,
+      };
+    }
+
     const anySection =
       staffDoc.canFabric ||
       staffDoc.canCutting ||
@@ -136,14 +157,25 @@ export function subscribeAuthorizedCollections(
   }
 ): Unsubscribe {
   const unsubs: Unsubscribe[] = [];
+  const restrictedUnit =
+    !perms.isManager && perms.unitScope !== 'All Units'
+      ? perms.unitScope
+      : null;
 
   const watch = <T extends { id: string }>(
     colName: string,
     setter: (rows: T[]) => void,
-    sortFn?: (a: T, b: T) => number
+    sortFn?: (a: T, b: T) => number,
+    unitField?: 'unit' | 'cuttingUnit'
   ) => {
+    const baseRef = collection(db, colName);
+    const targetQuery: Query =
+      restrictedUnit && unitField
+        ? query(baseRef, where(unitField, '==', restrictedUnit))
+        : baseRef;
+
     const u = onSnapshot(
-      collection(db, colName),
+      targetQuery,
       (snap) => {
         const list = snap.docs.map(
           (d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T
@@ -165,9 +197,13 @@ export function subscribeAuthorizedCollections(
   };
 
   if (perms.isManager || perms.canFabric || perms.canCutting) {
-    watch<FabricRoll>('fabric_rolls', callbacks.onFabricRolls, (a, b) =>
-      b.receivedDate.localeCompare(a.receivedDate) ||
-      a.fabricSerialNo.localeCompare(b.fabricSerialNo)
+    watch<FabricRoll>(
+      'fabric_rolls',
+      callbacks.onFabricRolls,
+      (a, b) =>
+        b.receivedDate.localeCompare(a.receivedDate) ||
+        a.fabricSerialNo.localeCompare(b.fabricSerialNo),
+      'unit'
     );
   }
 
@@ -177,11 +213,17 @@ export function subscribeAuthorizedCollections(
     perms.canVendorOps ||
     perms.canQcPacking
   ) {
-    watch<CatalogBatch>('catalog_batches', callbacks.onCatalogBatches, (a, b) =>
-      b.startLotNo - a.startLotNo
+    watch<CatalogBatch>(
+      'catalog_batches',
+      callbacks.onCatalogBatches,
+      (a, b) => b.startLotNo - a.startLotNo,
+      'cuttingUnit'
     );
-    watch<ProductionLot>('lots', callbacks.onLots, (a, b) =>
-      b.lotNumber - a.lotNumber
+    watch<ProductionLot>(
+      'lots',
+      callbacks.onLots,
+      (a, b) => b.lotNumber - a.lotNumber,
+      'cuttingUnit'
     );
   }
 
